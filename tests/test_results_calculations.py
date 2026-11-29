@@ -1,0 +1,285 @@
+import unittest
+from datetime import date
+
+from app import (
+    AcademicSession,
+    Admin,
+    Class,
+    Result,
+    SchoolSettings,
+    Student,
+    StudentSubjectChoice,
+    Subject,
+    Teacher,
+    TeacherSubjectRequest,
+    Term,
+    app,
+    build_term_result_summary,
+    calculate_cumulative_average,
+    calculate_grade,
+    calculate_total_score,
+    db,
+)
+
+
+class ResultCalculationsTests(unittest.TestCase):
+    def setUp(self):
+        app.config.update(
+            TESTING=True,
+            WTF_CSRF_ENABLED=False,
+            SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',
+            SECRET_KEY='test-secret',
+        )
+        self.client = app.test_client()
+
+        with app.app_context():
+            db.drop_all()
+            db.create_all()
+
+            admin = Admin(
+                username='results_admin',
+                password_hash='x',
+                role='admin',
+                is_active=True,
+                full_name='Results Admin',
+                email='admin@results.test',
+            )
+            teacher = Teacher(
+                username='results_teacher',
+                password_hash='x',
+                role='teacher',
+                full_name='Results Teacher',
+                teacher_id='TCHRESULTS',
+                email='teacher@results.test',
+            )
+            school_class = Class(name='Results Class', is_active=True)
+            session = AcademicSession(
+                name='2026/2027',
+                start_date=date(2026, 9, 1),
+                end_date=date(2027, 7, 31),
+                is_active=True,
+            )
+            db.session.add_all([admin, teacher, school_class, session])
+            db.session.flush()
+
+            term = Term(
+                name='First Term',
+                session_id=session.id,
+                start_date=date(2026, 9, 1),
+                end_date=date(2026, 12, 20),
+                is_active=True,
+            )
+            second_term = Term(
+                name='Second Term',
+                session_id=session.id,
+                start_date=date(2027, 1, 5),
+                end_date=date(2027, 4, 10),
+            )
+            student = Student(
+                username='results_student',
+                password_hash='x',
+                role='student',
+                full_name='Results Student',
+                student_id='STDRESULTS',
+                class_id=school_class.id,
+            )
+            classmate = Student(
+                username='results_classmate',
+                password_hash='x',
+                role='student',
+                full_name='Results Classmate',
+                student_id='STDCLASSMATE',
+                class_id=school_class.id,
+            )
+            db.session.add_all([term, second_term, student, classmate])
+            db.session.flush()
+
+            subjects = [
+                Subject(class_id=school_class.id, name='Math', code='MTH'),
+                Subject(class_id=school_class.id, name='English', code='ENG'),
+            ]
+            db.session.add_all(subjects)
+            db.session.flush()
+            assignment = TeacherSubjectRequest(
+                teacher_id=teacher.id,
+                subject_id=subjects[0].id,
+                class_id=school_class.id,
+                status='approved',
+            )
+            db.session.add(assignment)
+            for subject in subjects:
+                db.session.add_all([
+                    StudentSubjectChoice(
+                        student_id=student.id,
+                        subject_id=subject.id,
+                        class_id=school_class.id,
+                    ),
+                    StudentSubjectChoice(
+                        student_id=classmate.id,
+                        subject_id=subject.id,
+                        class_id=school_class.id,
+                    ),
+                ])
+
+            for target_student, scores, target_term in [
+                (student, (80, 60), term),
+                (classmate, (70, 70), term),
+                (student, (50, 70), second_term),
+            ]:
+                for subject, total in zip(subjects, scores):
+                    db.session.add(Result(
+                        student_id=target_student.id,
+                        subject_id=subject.id,
+                        class_id=school_class.id,
+                        teacher_id=teacher.id,
+                        term_id=target_term.id,
+                        session_id=session.id,
+                        ca_score=total * 0.4,
+                        exam_score=total * 0.6,
+                        ca_max_score=40,
+                        exam_max_score=60,
+                        total_score=total,
+                        grade=calculate_grade(total),
+                        remark='',
+                        status='approved',
+                    ))
+            db.session.commit()
+
+            self.admin_id = admin.id
+            self.teacher_id = teacher.id
+            self.student_id = student.id
+            self.classmate_id = classmate.id
+            self.class_id = school_class.id
+            self.session_id = session.id
+            self.term_id = term.id
+            self.assignment_id = assignment.id
+            self.subject_id = subjects[0].id
+
+    def test_components_normalize_to_configured_weights_and_grade_bands(self):
+        self.assertEqual(calculate_total_score(15, 30, 70, 100, 30, 70), 64)
+        self.assertEqual(calculate_grade(70), 'A')
+        self.assertEqual(calculate_grade(60), 'B')
+        self.assertEqual(calculate_grade(50), 'C')
+        self.assertEqual(calculate_grade(40), 'D')
+        self.assertEqual(calculate_grade(35), 'E')
+        self.assertEqual(calculate_grade(30), 'F')
+
+    def test_admin_can_save_weights_that_total_one_hundred(self):
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            '/admin/settings/update',
+            data={'ca_weight': '30', 'exam_weight': '70'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            settings = db.session.get(SchoolSettings, 1)
+            self.assertEqual(settings.ca_weight, 30)
+            self.assertEqual(settings.exam_weight, 70)
+
+    def test_teacher_entry_normalizes_scores_and_stores_input_scales(self):
+        with app.app_context():
+            db.session.add(SchoolSettings(id=1, ca_weight=30, exam_weight=70))
+            db.session.commit()
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.teacher_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            f'/teacher/enter-results/{self.assignment_id}',
+            data={
+                f'ca_{self.student_id}': '15',
+                f'ca_max_{self.student_id}': '30',
+                f'exam_{self.student_id}': '70',
+                f'exam_max_{self.student_id}': '100',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            result = Result.query.filter_by(
+                student_id=self.student_id,
+                subject_id=self.subject_id,
+                term_id=self.term_id,
+            ).one()
+            self.assertEqual(result.ca_max_score, 30)
+            self.assertEqual(result.exam_max_score, 100)
+            self.assertEqual(result.total_score, 64)
+            self.assertEqual(result.grade, 'B')
+
+    def test_term_average_rank_and_report_card_include_session_average(self):
+        with app.app_context():
+            results = Result.query.filter_by(
+                student_id=self.student_id,
+                term_id=self.term_id,
+                status='approved',
+            ).all()
+            summary = build_term_result_summary(
+                self.student_id,
+                self.class_id,
+                self.session_id,
+                self.term_id,
+                results,
+            )
+            self.assertEqual(summary['total_score'], 140)
+            self.assertEqual(summary['subject_count'], 2)
+            self.assertEqual(summary['max_score'], 200)
+            self.assertEqual(summary['average'], 70)
+            self.assertEqual(summary['class_position'], 1)
+
+            all_session_results = Result.query.filter_by(
+                student_id=self.student_id,
+                session_id=self.session_id,
+                status='approved',
+            ).all()
+            self.assertEqual(calculate_cumulative_average(self.student_id, all_session_results), 65)
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.student_id)
+            session['_fresh'] = True
+
+        results_page = self.client.get('/student/my-results')
+        self.assertEqual(results_page.status_code, 200)
+        self.assertIn(b'Overall Average', results_page.data)
+        self.assertIn(b'70.00%', results_page.data)
+        self.assertIn(b'Number of Subjects', results_page.data)
+
+        report_card = self.client.get(
+            f'/student/report-card/{self.session_id}/{self.term_id}'
+        )
+        self.assertEqual(report_card.status_code, 200)
+        self.assertIn(b'Total Score', report_card.data)
+        self.assertIn(b'140.0 / 200', report_card.data)
+        self.assertIn(b'Cumulative Session Average (2 term(s))', report_card.data)
+        self.assertIn(b'65.00%', report_card.data)
+
+        student_pdf = self.client.get(
+            f'/student/report-card/{self.session_id}/{self.term_id}/download'
+        )
+        self.assertEqual(student_pdf.status_code, 200)
+        self.assertEqual(student_pdf.mimetype, 'application/pdf')
+        self.assertTrue(student_pdf.data.startswith(b'%PDF'))
+        self.assertIn('attachment;', student_pdf.headers['Content-Disposition'])
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+        admin_page = self.client.get('/admin/results')
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertIn(b'Approved Student Report Cards', admin_page.data)
+        self.assertIn(b'Download PDF', admin_page.data)
+
+        admin_pdf = self.client.get(
+            f'/admin/report-card/{self.student_id}/{self.session_id}/{self.term_id}/download'
+        )
+        self.assertEqual(admin_pdf.status_code, 200)
+        self.assertEqual(admin_pdf.mimetype, 'application/pdf')
+        self.assertTrue(admin_pdf.data.startswith(b'%PDF'))
+
+
+if __name__ == '__main__':
+    unittest.main()

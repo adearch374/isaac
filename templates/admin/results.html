@@ -256,6 +256,42 @@
                 </table>
 </div>
             </div>
+
+            <div class="table-container" style="margin-top: 24px;">
+                <h2>Approved Student Report Cards</h2>
+                <div class="table-responsive">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Class</th>
+                                <th>Academic Session</th>
+                                <th>Term</th>
+                                <th>Download</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for report in approved_reports %}
+                                <tr>
+                                    <td>{{ report.student.full_name if report.student else 'Unknown' }}</td>
+                                    <td>{{ report.class_result.name if report.class_result else 'Unknown' }}</td>
+                                    <td>{{ report.session.name if report.session else 'Unknown' }}</td>
+                                    <td>{{ report.term.name if report.term else 'Unknown' }}</td>
+                                    <td>
+                                        <a class="action-btn approve-btn" style="text-decoration: none;" href="{{ url_for('admin_download_report_card', student_id=report.student.id, session_id=report.session.id, term_id=report.term.id) }}">
+                                            Download PDF
+                                        </a>
+                                    </td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="5" style="text-align: center;">No approved report cards available yet.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 </body>

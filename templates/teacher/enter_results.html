@@ -115,6 +115,7 @@
                 <h3>{{ assignment.subject.name }}</h3>
                 <p><strong>Class:</strong> {{ assignment.class_assigned.name }}
                    &nbsp;|&nbsp; <strong>Subject Code:</strong> {{ assignment.subject.code }}</p>
+                <p>Enter each score and its maximum. Scores are converted to their configured CA and exam weights before the subject total is calculated.</p>
 
                 <form method="POST" action="{{ url_for('enter_results', assignment_id=assignment.id) }}">
                     <div class="table-responsive">
@@ -123,7 +124,9 @@
                                 <tr>
                                     <th>Student</th>
                                     <th>CA Score</th>
+                                    <th>CA Maximum</th>
                                     <th>Exam Score</th>
+                                    <th>Exam Maximum</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -131,12 +134,16 @@
                                     <tr>
                                         <td>{{ student.full_name }}<br><small>{{ student.student_id }}</small></td>
                                         <td><input class="score-input" type="number" name="ca_{{ student.id }}"
-                                                   min="0" max="100" step="0.5" value="0"></td>
+                                                   min="0" max="1000" step="0.1" value="0" aria-label="CA score for {{ student.full_name }}"></td>
+                                        <td><input class="score-input" type="number" name="ca_max_{{ student.id }}"
+                                                   min="0.1" max="1000" step="0.1" value="{{ ca_default_max }}" aria-label="CA maximum score for {{ student.full_name }}"></td>
                                         <td><input class="score-input" type="number" name="exam_{{ student.id }}"
-                                                   min="0" max="100" step="0.5" value="0"></td>
+                                                   min="0" max="1000" step="0.1" value="0" aria-label="Exam score for {{ student.full_name }}"></td>
+                                        <td><input class="score-input" type="number" name="exam_max_{{ student.id }}"
+                                                   min="0.1" max="1000" step="0.1" value="{{ exam_default_max }}" aria-label="Exam maximum score for {{ student.full_name }}"></td>
                                     </tr>
                                 {% else %}
-                                    <tr><td colspan="3">No students enrolled in this class yet.</td></tr>
+                                    <tr><td colspan="5">No students enrolled in this class yet.</td></tr>
                                 {% endfor %}
                             </tbody>
                         </table>

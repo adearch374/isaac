@@ -1,16 +1,25 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory
+from flask import Flask, abort, render_template, request, redirect, url_for, flash, session, send_from_directory, send_file
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from werkzeug.exceptions import RequestEntityTooLarge
+from io import BytesIO
 from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from types import SimpleNamespace
 from sqlalchemy import inspect, text
 import os
 import json
+import math
 import uuid
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
 app = Flask(__name__)
 # Required for sessions/logins — without it Flask raises "The session is
@@ -290,6 +299,8 @@ class Result(db.Model):
     
     ca_score = db.Column(db.Float, default=0)
     exam_score = db.Column(db.Float, default=0)
+    ca_max_score = db.Column(db.Float, nullable=False, default=100)
+    exam_max_score = db.Column(db.Float, nullable=False, default=100)
     total_score = db.Column(db.Float, default=0)
     grade = db.Column(db.String(5))
     remark = db.Column(db.String(100))
@@ -308,6 +319,11 @@ class Result(db.Model):
     term = db.relationship('Term', backref='results')
     session = db.relationship('AcademicSession', backref='results')
     approver = db.relationship('Admin', backref='approved_results')
+
+class SchoolSettings(db.Model):
+    id = db.Column(db.Integer, primary_key=True, default=1)
+    ca_weight = db.Column(db.Float, nullable=False, default=40)
+    exam_weight = db.Column(db.Float, nullable=False, default=60)
 
 class Attendance(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1891,15 +1907,32 @@ def enter_results(assignment_id):
         
         # Get students in the class
         students = Student.query.filter_by(class_id=assignment.class_id).all()
+        ca_weight, exam_weight = get_score_weights()
         
         for student in students:
             ca_score = request.form.get(f'ca_{student.id}', 0)
             exam_score = request.form.get(f'exam_{student.id}', 0)
+            ca_max_score = request.form.get(f'ca_max_{student.id}', ca_weight or 100)
+            exam_max_score = request.form.get(f'exam_max_{student.id}', exam_weight or 100)
             
             try:
                 ca_score = float(ca_score)
                 exam_score = float(exam_score)
-                total_score = ca_score + exam_score
+                ca_max_score = float(ca_max_score)
+                exam_max_score = float(exam_max_score)
+                if (
+                    not all(math.isfinite(value) for value in (ca_score, exam_score, ca_max_score, exam_max_score))
+                    or ca_score < 0
+                    or exam_score < 0
+                    or ca_max_score <= 0
+                    or exam_max_score <= 0
+                    or ca_score > ca_max_score
+                    or exam_score > exam_max_score
+                ):
+                    raise ValueError
+                total_score = calculate_total_score(
+                    ca_score, ca_max_score, exam_score, exam_max_score, ca_weight, exam_weight
+                )
                 grade = calculate_grade(total_score)
                 remark = calculate_remark(grade)
                 
@@ -1916,6 +1949,8 @@ def enter_results(assignment_id):
                     # Update existing result
                     existing_result.ca_score = ca_score
                     existing_result.exam_score = exam_score
+                    existing_result.ca_max_score = ca_max_score
+                    existing_result.exam_max_score = exam_max_score
                     existing_result.total_score = total_score
                     existing_result.grade = grade
                     existing_result.remark = remark
@@ -1932,6 +1967,8 @@ def enter_results(assignment_id):
                         session_id=current_session.id,
                         ca_score=ca_score,
                         exam_score=exam_score,
+                        ca_max_score=ca_max_score,
+                        exam_max_score=exam_max_score,
                         total_score=total_score,
                         grade=grade,
                         remark=remark,
@@ -1940,6 +1977,7 @@ def enter_results(assignment_id):
                     db.session.add(new_result)
                 
             except ValueError:
+                db.session.rollback()
                 flash(f'Invalid score for student {student.full_name}', 'error')
                 return redirect(url_for('enter_results', assignment_id=assignment_id))
         
@@ -1950,7 +1988,15 @@ def enter_results(assignment_id):
         return redirect(url_for('teacher_results'))
     
     students = Student.query.filter_by(class_id=assignment.class_id).all()
-    return render_template('teacher/enter_results.html', teacher=teacher, assignment=assignment, students=students)
+    ca_weight, exam_weight = get_score_weights()
+    return render_template(
+        'teacher/enter_results.html',
+        teacher=teacher,
+        assignment=assignment,
+        students=students,
+        ca_default_max=ca_weight or 100,
+        exam_default_max=exam_weight or 100,
+    )
 
 @app.route('/teacher/submit-results/<int:assignment_id>', methods=['POST'])
 @login_required
@@ -2001,7 +2047,25 @@ def admin_results():
         return redirect(url_for('index'))
     
     pending_results = Result.query.filter_by(status='submitted').all()
-    return render_template('admin/results.html', pending_results=pending_results)
+    approved_results = Result.query.filter_by(status='approved').order_by(
+        Result.created_at.desc()
+    ).all()
+    approved_reports = {}
+    for result in approved_results:
+        key = (result.student_id, result.session_id, result.term_id)
+        if key not in approved_reports:
+            approved_reports[key] = {
+                'student': result.student,
+                'session': result.session,
+                'term': result.term,
+                'class_result': result.class_result,
+            }
+
+    return render_template(
+        'admin/results.html',
+        pending_results=pending_results,
+        approved_reports=list(approved_reports.values()),
+    )
 
 @app.route('/admin/approve-result/<int:result_id>', methods=['POST'])
 @login_required
@@ -2037,6 +2101,19 @@ def reject_result(result_id):
     flash('Result rejected', 'success')
     return redirect(url_for('admin_results'))
 
+@app.route('/admin/report-card/<int:student_id>/<int:session_id>/<int:term_id>/download')
+@login_required
+def admin_download_report_card(student_id, session_id, term_id):
+    if current_user.role != 'admin':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    student = Student.query.get_or_404(student_id)
+    report_card = get_report_card_data(student, session_id, term_id)
+    if not report_card['results']:
+        abort(404)
+    return send_report_card_pdf(student, report_card)
+
 # Student Results View
 @app.route('/student/my-results')
 @login_required
@@ -2055,7 +2132,67 @@ def student_results():
         status='approved'
     ).order_by(Result.created_at.desc()).all()
 
-    return render_template('student/results.html', student=student, results=approved_results)
+    grouped_results = {}
+    for result in approved_results:
+        key = (result.session_id, result.term_id, result.class_id)
+        grouped_results.setdefault(key, []).append(result)
+
+    term_summaries = []
+    for (session_id, term_id, class_id), term_results in grouped_results.items():
+        summary = build_term_result_summary(
+            student.id,
+            class_id,
+            session_id,
+            term_id,
+            term_results,
+        )
+        summary.update({
+            'session_id': session_id,
+            'term_id': term_id,
+            'term': term_results[0].term,
+            'session': term_results[0].session,
+            'class_result': term_results[0].class_result,
+        })
+        term_summaries.append(summary)
+
+    return render_template(
+        'student/results.html',
+        student=student,
+        results=approved_results,
+        term_summaries=term_summaries,
+    )
+
+@app.route('/student/report-card/<int:session_id>/<int:term_id>')
+@login_required
+def student_report_card(session_id, term_id):
+    if current_user.role != 'student':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    student = Student.query.get(current_user.id)
+    if not student:
+        flash('Student profile not found. Please contact the administrator.', 'error')
+        return redirect(url_for('index'))
+
+    report_card = get_report_card_data(student, session_id, term_id)
+    return render_template('student/report_card.html', student=student, **report_card)
+
+@app.route('/student/report-card/<int:session_id>/<int:term_id>/download')
+@login_required
+def student_download_report_card(session_id, term_id):
+    if current_user.role != 'student':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    student = Student.query.get(current_user.id)
+    if not student:
+        flash('Student profile not found. Please contact the administrator.', 'error')
+        return redirect(url_for('index'))
+
+    report_card = get_report_card_data(student, session_id, term_id)
+    if not report_card['results']:
+        abort(404)
+    return send_report_card_pdf(student, report_card)
 
 # Teacher Profile
 @app.route('/teacher/profile')
@@ -2648,8 +2785,13 @@ def admin_settings():
     if current_user.role != 'admin':
         flash('Access denied', 'error')
         return redirect(url_for('index'))
-    
-    return render_template('admin/settings.html')
+
+    ca_weight, exam_weight = get_score_weights()
+    return render_template(
+        'admin/settings.html',
+        ca_weight=ca_weight,
+        exam_weight=exam_weight,
+    )
 
 @app.route('/admin/settings/update', methods=['POST'])
 @login_required
@@ -2657,9 +2799,39 @@ def update_settings():
     if current_user.role != 'admin':
         flash('Access denied', 'error')
         return redirect(url_for('index'))
-    
-    # Update settings here
-    log_activity(current_user.id, 'settings_update', 'Settings', None, 'Admin updated system settings')
+
+    try:
+        ca_weight = float(request.form.get('ca_weight', ''))
+        exam_weight = float(request.form.get('exam_weight', ''))
+    except ValueError:
+        flash('CA and exam weights must be valid numbers that add up to 100.', 'error')
+        return redirect(url_for('admin_settings'))
+
+    if (
+        not math.isfinite(ca_weight)
+        or not math.isfinite(exam_weight)
+        or ca_weight < 0
+        or exam_weight < 0
+        or not math.isclose(ca_weight + exam_weight, 100, abs_tol=0.01)
+    ):
+        flash('CA and exam weights must be non-negative and add up to 100.', 'error')
+        return redirect(url_for('admin_settings'))
+
+    settings = db.session.get(SchoolSettings, 1)
+    if settings is None:
+        settings = SchoolSettings(id=1)
+        db.session.add(settings)
+    settings.ca_weight = ca_weight
+    settings.exam_weight = exam_weight
+    log_activity(
+        current_user.id,
+        'settings_update',
+        'Settings',
+        None,
+        'Admin updated system settings',
+        commit=False,
+    )
+    db.session.commit()
     flash('Settings updated successfully', 'success')
     return redirect(url_for('admin_settings'))
 
@@ -3106,6 +3278,274 @@ def send_notification_to_role(role, title, message, notification_type, related_i
     user_ids = [user.id for user in users]
     create_notification(user_ids, title, message, notification_type, related_id)
 
+def get_score_weights():
+    settings = db.session.get(SchoolSettings, 1)
+    if settings:
+        return settings.ca_weight, settings.exam_weight
+    return 40.0, 60.0
+
+def calculate_total_score(ca_score, ca_max_score, exam_score, exam_max_score, ca_weight, exam_weight):
+    ca_points = (ca_score / ca_max_score) * ca_weight
+    exam_points = (exam_score / exam_max_score) * exam_weight
+    return round(ca_points + exam_points, 2)
+
+def student_subject_count(student_id, class_id):
+    selected_subject_ids = {
+        row[0] for row in db.session.query(StudentSubjectChoice.subject_id).filter_by(
+            student_id=student_id,
+            class_id=class_id,
+        ).all()
+    }
+    if selected_subject_ids:
+        return len(selected_subject_ids)
+    return Subject.query.filter_by(class_id=class_id, is_active=True).count()
+
+def build_term_result_summary(student_id, class_id, session_id, term_id, student_results=None):
+    class_results = Result.query.filter_by(
+        class_id=class_id,
+        session_id=session_id,
+        term_id=term_id,
+        status='approved',
+    ).all()
+    totals_by_student = {}
+    for result in class_results:
+        totals_by_student[result.student_id] = (
+            totals_by_student.get(result.student_id, 0) + (result.total_score or 0)
+        )
+
+    active_subject_count = Subject.query.filter_by(class_id=class_id, is_active=True).count()
+    class_student_ids = [
+        row[0] for row in db.session.query(Student.id).filter_by(class_id=class_id).all()
+    ]
+    choices_by_student = {}
+    if class_student_ids:
+        choices = StudentSubjectChoice.query.filter(
+            StudentSubjectChoice.class_id == class_id,
+            StudentSubjectChoice.student_id.in_(class_student_ids),
+        ).all()
+        for choice in choices:
+            choices_by_student.setdefault(choice.student_id, set()).add(choice.subject_id)
+
+    averages = {}
+    for class_student_id, total in totals_by_student.items():
+        subject_count = len(choices_by_student.get(class_student_id, ())) or active_subject_count
+        maximum = subject_count * 100
+        if maximum:
+            averages[class_student_id] = round(total / maximum * 100, 2)
+
+    if student_results is None:
+        student_results = [result for result in class_results if result.student_id == student_id]
+    total_score = round(sum(result.total_score or 0 for result in student_results), 2)
+    subject_count = len(choices_by_student.get(student_id, ())) or active_subject_count
+    max_score = subject_count * 100
+    average = round(total_score / max_score * 100, 2) if max_score else None
+    class_position = None
+    if average is not None and student_id in averages:
+        class_position = 1 + sum(
+            class_average > average for class_average in averages.values()
+        )
+
+    return {
+        'total_score': total_score,
+        'subject_count': subject_count,
+        'max_score': max_score,
+        'average': average,
+        'class_position': class_position,
+    }
+
+def calculate_cumulative_average(student_id, results):
+    totals_by_term = {}
+    for result in results:
+        key = (result.term_id, result.class_id)
+        totals_by_term[key] = totals_by_term.get(key, 0) + (result.total_score or 0)
+
+    total_points = 0
+    maximum_points = 0
+    for (_, class_id), total in totals_by_term.items():
+        subjects = student_subject_count(student_id, class_id)
+        total_points += total
+        maximum_points += subjects * 100
+
+    return round(total_points / maximum_points * 100, 2) if maximum_points else None
+
+def get_report_card_data(student, session_id, term_id):
+    term = Term.query.filter_by(id=term_id, session_id=session_id).first_or_404()
+    session_record = AcademicSession.query.get_or_404(session_id)
+    results = Result.query.filter_by(
+        student_id=student.id,
+        session_id=session_id,
+        term_id=term.id,
+        status='approved',
+    ).order_by(Result.subject_id.asc()).all()
+    class_id = results[0].class_id if results else student.class_id
+    summary = (
+        build_term_result_summary(student.id, class_id, session_id, term.id, results)
+        if class_id else {
+            'total_score': 0,
+            'subject_count': 0,
+            'max_score': 0,
+            'average': None,
+            'class_position': None,
+        }
+    )
+    session_results = Result.query.filter_by(
+        student_id=student.id,
+        session_id=session_id,
+        status='approved',
+    ).all()
+    return {
+        'term': term,
+        'session': session_record,
+        'results': results,
+        'summary': summary,
+        'cumulative_average': calculate_cumulative_average(student.id, session_results),
+        'cumulative_terms_count': len({result.term_id for result in session_results}),
+    }
+
+def send_report_card_pdf(student, report_card):
+    output = BytesIO()
+    document = SimpleDocTemplate(
+        output,
+        pagesize=letter,
+        rightMargin=36,
+        leftMargin=36,
+        topMargin=36,
+        bottomMargin=36,
+        title=f'{student.full_name} Report Card',
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        'ReportCardTitle',
+        parent=styles['Title'],
+        alignment=TA_CENTER,
+        textColor=colors.HexColor('#1e3c72'),
+    )
+    subtitle_style = ParagraphStyle(
+        'ReportCardSubtitle',
+        parent=styles['Heading2'],
+        alignment=TA_CENTER,
+    )
+    body_style = styles['BodyText']
+    centered_style = ParagraphStyle(
+        'ReportCardCentered',
+        parent=body_style,
+        alignment=TA_CENTER,
+    )
+    header_style = ParagraphStyle(
+        'ReportCardTableHeader',
+        parent=body_style,
+        textColor=colors.white,
+        fontName='Helvetica-Bold',
+    )
+
+    def paragraph(value, style=body_style):
+        return Paragraph(escape(str(value)), style)
+
+    summary = report_card['summary']
+    average = f"{summary['average']:.2f}%" if summary['average'] is not None else 'N/A'
+    position = summary['class_position'] if summary['class_position'] is not None else 'N/A'
+    cumulative = (
+        f"{report_card['cumulative_average']:.2f}%"
+        if report_card['cumulative_average'] is not None else 'N/A'
+    )
+    class_name = (
+        report_card['results'][0].class_result.name
+        if report_card['results'] else (
+            student.class_assigned.name if student.class_assigned else 'N/A'
+        )
+    )
+
+    story = [
+        paragraph('La Paix Group of Schools', title_style),
+        paragraph('Student Report Card', subtitle_style),
+        paragraph(
+            f"{report_card['term'].name} - {report_card['session'].name}",
+            centered_style,
+        ),
+        Spacer(1, 16),
+        paragraph(
+            f"Student: {student.full_name} | ID: {student.student_id} | Class: {class_name}"
+        ),
+        Spacer(1, 12),
+    ]
+
+    summary_table = Table([
+        [
+            paragraph('Total Score', centered_style),
+            paragraph('Number of Subjects', centered_style),
+            paragraph('Overall Average', centered_style),
+            paragraph('Class Position', centered_style),
+            paragraph(f"Cumulative Average ({report_card['cumulative_terms_count']} terms)", centered_style),
+        ],
+        [
+            paragraph(f"{summary['total_score']:.1f} / {summary['max_score']}", centered_style),
+            paragraph(summary['subject_count'], centered_style),
+            paragraph(average, centered_style),
+            paragraph(position, centered_style),
+            paragraph(cumulative, centered_style),
+        ],
+    ], colWidths=[108] * 5)
+    summary_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8eef7')),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.lightgrey),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 8),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+    ]))
+    story.append(summary_table)
+    story.append(Spacer(1, 18))
+
+    result_rows = [[
+        paragraph('Subject', header_style),
+        paragraph('CA', header_style),
+        paragraph('Exam', header_style),
+        paragraph('Total / 100', header_style),
+        paragraph('Grade', header_style),
+    ]]
+    for result in report_card['results']:
+        result_rows.append([
+            paragraph(result.subject.name if result.subject else 'Unknown'),
+            paragraph(f'{result.ca_score:g} / {result.ca_max_score:g}'),
+            paragraph(f'{result.exam_score:g} / {result.exam_max_score:g}'),
+            paragraph(f'{result.total_score:.1f}%'),
+            paragraph(result.grade or ''),
+        ])
+    if not report_card['results']:
+        result_rows.append([
+            paragraph('No approved results are available for this term.'),
+            '',
+            '',
+            '',
+            '',
+        ])
+    result_table = Table(
+        result_rows,
+        colWidths=[150, 90, 90, 110, 100],
+        repeatRows=1,
+    )
+    result_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3c72')),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.lightgrey),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 7),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+    ]))
+    if not report_card['results']:
+        result_table.setStyle(TableStyle([('SPAN', (0, 1), (-1, 1))]))
+    story.append(result_table)
+    document.build(story)
+    output.seek(0)
+
+    filename = secure_filename(
+        f"{student.student_id}-{report_card['term'].name}-report-card.pdf"
+    ) or 'report-card.pdf'
+    return send_file(
+        output,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=filename,
+    )
+
 def calculate_grade(total_score):
     if total_score >= 70:
         return 'A'
@@ -3115,7 +3555,7 @@ def calculate_grade(total_score):
         return 'C'
     elif total_score >= 40:
         return 'D'
-    elif total_score >= 30:
+    elif total_score >= 35:
         return 'E'
     else:
         return 'F'
@@ -3225,6 +3665,36 @@ def init_db():
             for column, definition in columns.items():
                 if column not in existing:
                     db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {column} {definition}'))
+
+        result_columns = {column['name'] for column in inspect(db.engine).get_columns('result')}
+        result_columns_added = False
+        for column in ('ca_max_score', 'exam_max_score'):
+            if column not in result_columns:
+                db.session.execute(
+                    text(f'ALTER TABLE result ADD COLUMN {column} FLOAT NOT NULL DEFAULT 100')
+                )
+                result_columns_added = True
+        if result_columns_added:
+            db.session.execute(text('''
+                UPDATE result
+                SET total_score = (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6),
+                    grade = CASE
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 70 THEN 'A'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 60 THEN 'B'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 50 THEN 'C'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 40 THEN 'D'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 35 THEN 'E'
+                        ELSE 'F'
+                    END,
+                    remark = CASE
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 70 THEN 'Excellent'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 60 THEN 'Very Good'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 50 THEN 'Good'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 40 THEN 'Credit'
+                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 35 THEN 'Pass'
+                        ELSE 'Fail'
+                    END
+            '''))
         db.session.commit()
 
         # Drop the legacy force-password-change column. Passwords are managed by
@@ -3361,7 +3831,6 @@ import io
 import random
 
 import pandas as pd
-from flask import send_file
 
 # ----------------------------------------------------------------------------
 # Bulk upload helpers (used by the /admin/bulk-upload-students route)

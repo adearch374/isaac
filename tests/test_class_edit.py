@@ -574,9 +574,9 @@ class ClassEditRouteTests(unittest.TestCase):
                 teacher_id=teacher.id,
                 term_id=term.id,
                 session_id=session_record.id,
-                ca_score=70.0,
-                exam_score=80.0,
-                total_score=150.0,
+                ca_score=25.0,
+                exam_score=50.0,
+                total_score=75.0,
                 grade='A',
                 remark='Excellent',
                 status='approved',
@@ -593,6 +593,7 @@ class ClassEditRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'My Results', response.data)
         self.assertIn(b'Mathematics', response.data)
+        self.assertIn(b'75.0%', response.data)
         self.assertIn(b'Approved', response.data)
 
     def test_student_can_select_many_subjects_from_own_class_only(self):
