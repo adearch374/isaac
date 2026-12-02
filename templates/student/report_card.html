@@ -6,89 +6,152 @@
     <title>Report Card - {{ student.full_name }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
     <style>
-        .report-card { max-width: 1000px; margin: 30px auto; padding: 30px; background: white; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-        .report-header { text-align: center; margin-bottom: 24px; }
-        .report-header h1 { color: #1e3c72; margin-bottom: 6px; }
-        .student-details, .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 20px 0; }
-        .summary-item, .student-item { padding: 12px; background: #f8f9fa; border-radius: 6px; }
-        .summary-item strong, .student-item strong { display: block; color: #1e3c72; margin-bottom: 5px; }
-        .report-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-        .report-table th, .report-table td { padding: 10px; text-align: left; border-bottom: 1px solid #ddd; }
-        .report-table th { background: #1e3c72; color: white; }
-        .actions { display: flex; justify-content: space-between; margin-bottom: 20px; }
+        body { margin: 0; background: #eef2f7; color: #233047; font-family: Arial, sans-serif; }
+        .report-card { max-width: 1100px; margin: 28px auto; padding: 34px; background: white; border: 1px solid #d5deea; box-shadow: 0 8px 28px rgba(22, 34, 63, .12); }
+        .actions { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 22px; }
+        .actions a, .actions button { padding: 10px 15px; border: 0; border-radius: 5px; background: #16223f; color: white; text-decoration: none; font-weight: 600; cursor: pointer; }
+        .actions .secondary { background: #e8edf5; color: #16223f; }
+        .school-header { display: flex; align-items: center; justify-content: center; gap: 18px; padding-bottom: 18px; border-bottom: 3px double #16223f; text-align: center; }
+        .school-header img { width: 76px; height: 76px; object-fit: contain; }
+        .school-header h1 { margin: 0; color: #16223f; font-size: 1.8rem; letter-spacing: .04em; }
+        .school-header p { margin: 5px 0 0; color: #56647a; }
+        .report-title { margin: 18px 0; text-align: center; }
+        .report-title h2 { margin: 0 0 5px; color: #16223f; text-transform: uppercase; letter-spacing: .08em; font-size: 1.2rem; }
+        .report-title p { margin: 0; color: #56647a; font-weight: 600; }
+        .section-title { margin: 22px 0 0; padding: 8px 10px; background: #16223f; color: white; font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; }
+        .student-details { display: grid; grid-template-columns: repeat(3, 1fr); border-left: 1px solid #d5deea; border-top: 1px solid #d5deea; }
+        .student-item { min-height: 48px; padding: 10px 12px; border-right: 1px solid #d5deea; border-bottom: 1px solid #d5deea; }
+        .student-item strong { display: block; margin-bottom: 5px; color: #56647a; font-size: .75rem; text-transform: uppercase; }
+        .summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 12px 0 0; }
+        .summary-item { padding: 13px 10px; border: 1px solid #d5deea; border-top: 3px solid #c49432; text-align: center; }
+        .summary-item strong { display: block; margin-bottom: 7px; color: #56647a; font-size: .72rem; text-transform: uppercase; }
+        .summary-item span { color: #16223f; font-size: 1.15rem; font-weight: 700; }
+        .report-table, .grade-table { width: 100%; border-collapse: collapse; }
+        .report-table { margin-top: 12px; }
+        .report-table th, .report-table td, .grade-table th, .grade-table td { padding: 9px 10px; border: 1px solid #d5deea; }
+        .report-table th { background: #e8edf5; color: #16223f; text-align: left; font-size: .8rem; text-transform: uppercase; }
+        .report-table tbody tr:nth-child(even) { background: #f7f9fc; }
+        .numeric { text-align: center; white-space: nowrap; }
+        .grade-table { margin-top: 12px; text-align: center; font-size: .82rem; }
+        .grade-table th { background: #e8edf5; color: #16223f; }
+        .comment-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+        .comment-box { min-height: 78px; padding: 10px; border: 1px solid #d5deea; }
+        .comment-box strong { color: #56647a; font-size: .75rem; text-transform: uppercase; }
+        .signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 32px; }
+        .signature { padding-top: 8px; border-top: 1px solid #68758a; text-align: center; color: #56647a; font-size: .8rem; }
+        .report-footer { margin-top: 22px; color: #68758a; font-size: .75rem; text-align: center; }
+        @media (max-width: 760px) {
+            .report-card { margin: 0; padding: 18px; }
+            .student-details { grid-template-columns: repeat(2, 1fr); }
+            .summary { grid-template-columns: repeat(2, 1fr); }
+            .table-responsive { overflow-x: auto; }
+            .report-table { min-width: 720px; }
+            .school-header img { width: 58px; height: 58px; }
+            .school-header h1 { font-size: 1.35rem; }
+        }
+        @page { size: A4 landscape; margin: 12mm; }
         @media print {
+            body { background: white; }
             .actions { display: none; }
-            .report-card { margin: 0; box-shadow: none; }
+            .report-card { max-width: none; margin: 0; padding: 0; border: 0; box-shadow: none; }
+            .section-title, .report-table th, .grade-table th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .report-table tr, .grade-table tr, .comment-box, .signature { break-inside: avoid; }
         }
     </style>
 </head>
 <body>
     <main class="report-card">
         <div class="actions">
-            <a href="{{ url_for('student_results') }}">Back to Results</a>
+            <a class="secondary" href="{{ url_for('student_results') }}">Back to Results</a>
             <a href="{{ url_for('student_download_report_card', session_id=session.id, term_id=term.id) }}">Download PDF</a>
-            <button type="button" onclick="window.print()">Print Report Card</button>
+            <button type="button" onclick="window.print()">Print Report</button>
         </div>
 
-        <header class="report-header">
-            <h1>La Paix Group of Schools</h1>
-            <h2>Student Report Card</h2>
-            <p>{{ term.name }} — {{ session.name }}</p>
+        <header class="school-header">
+            <img src="{{ url_for('static', filename='logo.png') }}" alt="La Paix Group of Schools crest">
+            <div>
+                <h1>La Paix Group of Schools</h1>
+                <p>Academic Achievement Report</p>
+            </div>
         </header>
 
+        <section class="report-title">
+            <h2>End-of-Term Student Report</h2>
+            <p>{{ term.name }} &nbsp; | &nbsp; Academic Session {{ session.name }}</p>
+        </section>
+
+        <h3 class="section-title">Student Information</h3>
         <section class="student-details">
-            <div class="student-item"><strong>Student</strong>{{ student.full_name }}</div>
-            <div class="student-item"><strong>Student ID</strong>{{ student.student_id }}</div>
+            <div class="student-item"><strong>Student Name</strong>{{ student.full_name }}</div>
+            <div class="student-item"><strong>Admission Number</strong>{{ student.student_id }}</div>
             <div class="student-item"><strong>Class</strong>{{ results[0].class_result.name if results else student.class_assigned.name if student.class_assigned else 'N/A' }}</div>
+            <div class="student-item"><strong>Gender</strong>{{ student.gender or 'N/A' }}</div>
+            <div class="student-item"><strong>Date of Birth</strong>{{ student.date_of_birth.strftime('%d %b %Y') if student.date_of_birth else 'N/A' }}</div>
+            <div class="student-item"><strong>Term Dates</strong>{{ term.start_date.strftime('%d %b %Y') }} - {{ term.end_date.strftime('%d %b %Y') }}</div>
         </section>
 
+        <h3 class="section-title">Academic Summary</h3>
         <section class="summary">
-            <div class="summary-item">
-                <strong>Total Score</strong>
-                {{ summary.total_score|round(1) }} / {{ summary.max_score }}
-            </div>
-            <div class="summary-item">
-                <strong>Number of Subjects</strong>
-                {{ summary.subject_count }}
-            </div>
-            <div class="summary-item">
-                <strong>Overall Average</strong>
-                {{ '%.2f'|format(summary.average) if summary.average is not none else 'N/A' }}%
-            </div>
-            <div class="summary-item">
-                <strong>Class Position</strong>
-                {{ summary.class_position if summary.class_position is not none else 'N/A' }}
-            </div>
-            <div class="summary-item">
-                <strong>Cumulative Session Average ({{ cumulative_terms_count }} term(s))</strong>
-                {{ '%.2f'|format(cumulative_average) if cumulative_average is not none else 'N/A' }}%
-            </div>
+            <div class="summary-item"><strong>Total Score</strong><span>{{ summary.total_score|round(1) }} / {{ summary.max_score }}</span></div>
+            <div class="summary-item"><strong>Subjects Offered</strong><span>{{ summary.subject_count }}</span></div>
+            <div class="summary-item"><strong>Term Average</strong><span>{{ '%.2f'|format(summary.average) if summary.average is not none else 'N/A' }}%</span></div>
+            <div class="summary-item"><strong>Class Position</strong><span>{{ summary.class_position if summary.class_position is not none else 'N/A' }}</span></div>
+            <div class="summary-item"><strong>Cumulative Session Average ({{ cumulative_terms_count }} term(s))</strong><span>{{ '%.2f'|format(cumulative_average) if cumulative_average is not none else 'N/A' }}%</span></div>
         </section>
 
-        <table class="report-table">
+        <h3 class="section-title">Subject Performance</h3>
+        <div class="table-responsive">
+            <table class="report-table">
+                <thead>
+                    <tr>
+                        <th>Subject</th>
+                        <th class="numeric">CA Score</th>
+                        <th class="numeric">Exam Score</th>
+                        <th class="numeric">Total / 100</th>
+                        <th class="numeric">Grade</th>
+                        <th>Remark</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for result in results %}
+                        <tr>
+                            <td>{{ result.subject.name if result.subject else 'Unknown' }}</td>
+                            <td class="numeric">{{ result.ca_score|round(1) }} / {{ result.ca_max_score|round(1) }}</td>
+                            <td class="numeric">{{ result.exam_score|round(1) }} / {{ result.exam_max_score|round(1) }}</td>
+                            <td class="numeric">{{ result.total_score|round(1) }}</td>
+                            <td class="numeric"><strong>{{ result.grade or '-' }}</strong></td>
+                            <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Good', 'D': 'Credit', 'E': 'Pass', 'F': 'Fail'}.get(result.grade, '-') }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="6" style="text-align: center;">No approved results are available for this term.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h3 class="section-title">Grading Scale</h3>
+        <table class="grade-table">
             <thead>
-                <tr>
-                    <th>Subject</th>
-                    <th>CA Score</th>
-                    <th>Exam Score</th>
-                    <th>Total / 100</th>
-                    <th>Grade</th>
-                </tr>
+                <tr><th>Grade</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>
             </thead>
             <tbody>
-                {% for result in results %}
-                    <tr>
-                        <td>{{ result.subject.name if result.subject else 'Unknown' }}</td>
-                        <td>{{ result.ca_score }} / {{ result.ca_max_score }}</td>
-                        <td>{{ result.exam_score }} / {{ result.exam_max_score }}</td>
-                        <td>{{ result.total_score|round(1) }}%</td>
-                        <td>{{ result.grade }}</td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="5" style="text-align: center;">No approved results are available for this term.</td></tr>
-                {% endfor %}
+                <tr><th>Score</th><td>70-100</td><td>60-69</td><td>50-59</td><td>40-49</td><td>35-39</td><td>0-34</td></tr>
+                <tr><th>Remark</th><td>Excellent</td><td>Very Good</td><td>Good</td><td>Credit</td><td>Pass</td><td>Fail</td></tr>
             </tbody>
         </table>
+
+        <h3 class="section-title">Comments</h3>
+        <section class="comment-grid">
+            <div class="comment-box"><strong>Class Teacher's Comment</strong></div>
+            <div class="comment-box"><strong>Principal's Comment</strong></div>
+        </section>
+
+        <section class="signatures">
+            <div class="signature">Class Teacher's Signature</div>
+            <div class="signature">Principal's Signature</div>
+            <div class="signature">Parent / Guardian's Signature</div>
+        </section>
+        <footer class="report-footer">This report reflects approved results recorded for the term shown above.</footer>
     </main>
 </body>
 </html>

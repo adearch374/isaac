@@ -19,7 +19,7 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as ReportImage
 
 app = Flask(__name__)
 # Required for sessions/logins — without it Flask raises "The session is
@@ -1898,6 +1898,11 @@ def enter_results(assignment_id):
         return redirect(url_for('teacher_results'))
     
     if request.method == 'POST':
+        action = request.form.get('action', 'draft')
+        if action not in ('draft', 'submit'):
+            flash('Invalid result submission action.', 'error')
+            return redirect(url_for('enter_results', assignment_id=assignment_id))
+
         current_session = AcademicSession.query.filter_by(is_active=True).first()
         current_term = Term.query.filter_by(is_active=True).first()
         
@@ -1954,7 +1959,9 @@ def enter_results(assignment_id):
                     existing_result.total_score = total_score
                     existing_result.grade = grade
                     existing_result.remark = remark
-                    existing_result.status = 'draft'
+                    existing_result.teacher_id = teacher.id
+                    existing_result.status = 'submitted' if action == 'submit' else 'draft'
+                    existing_result.submitted_at = datetime.utcnow() if action == 'submit' else None
                     existing_result.updated_at = datetime.utcnow()
                 else:
                     # Create new result
@@ -1972,7 +1979,8 @@ def enter_results(assignment_id):
                         total_score=total_score,
                         grade=grade,
                         remark=remark,
-                        status='draft'
+                        status='submitted' if action == 'submit' else 'draft',
+                        submitted_at=datetime.utcnow() if action == 'submit' else None
                     )
                     db.session.add(new_result)
                 
@@ -1981,10 +1989,30 @@ def enter_results(assignment_id):
                 flash(f'Invalid score for student {student.full_name}', 'error')
                 return redirect(url_for('enter_results', assignment_id=assignment_id))
         
-        log_activity(teacher.id, 'results_draft', 'Result', assignment_id, 
-                   f'Teacher saved draft results for {assignment.subject.name} in {assignment.class_assigned.name}')
+        if action == 'submit':
+            log_activity(
+                teacher.id,
+                'results_submit',
+                'Result',
+                assignment_id,
+                f'Teacher submitted results for {assignment.subject.name} in {assignment.class_assigned.name}',
+                commit=False,
+            )
+            notify_admins_of_result_submission(teacher, assignment, len(students))
+        else:
+            log_activity(
+                teacher.id,
+                'results_draft',
+                'Result',
+                assignment_id,
+                f'Teacher saved draft results for {assignment.subject.name} in {assignment.class_assigned.name}',
+                commit=False,
+            )
         db.session.commit()
-        flash('Results saved as draft', 'success')
+        flash(
+            'Results submitted for approval' if action == 'submit' else 'Results saved as draft',
+            'success',
+        )
         return redirect(url_for('teacher_results'))
     
     students = Student.query.filter_by(class_id=assignment.class_id).all()
@@ -2033,7 +2061,10 @@ def submit_results(assignment_id):
         result.submitted_at = datetime.utcnow()
     
     log_activity(teacher.id, 'results_submit', 'Result', assignment_id,
-               f'Teacher submitted results for {assignment.subject.name} in {assignment.class_assigned.name}')
+               f'Teacher submitted results for {assignment.subject.name} in {assignment.class_assigned.name}',
+               commit=False)
+    if results:
+        notify_admins_of_result_submission(teacher, assignment, len(results))
     db.session.commit()
     flash('Results submitted for approval', 'success')
     return redirect(url_for('teacher_results'))
@@ -3186,6 +3217,8 @@ def mark_notification_read(notification_id):
         return redirect(url_for('view_news', news_id=notification.related_id))
     elif notification.notification_type == 'event' and notification.related_id:
         return redirect(url_for('view_event', event_id=notification.related_id))
+    elif notification.notification_type == 'result' and current_user.role == 'admin':
+        return redirect(url_for('admin_results'))
     
     return redirect(url_for('user_notifications'))
 
@@ -3265,6 +3298,20 @@ def create_notification(user_ids, title, message, notification_type, related_id=
         )
         db.session.add(notification)
     db.session.commit()
+
+def notify_admins_of_result_submission(teacher, assignment, result_count):
+    admins = User.query.filter_by(role='admin', is_active=True).all()
+    for admin in admins:
+        db.session.add(Notification(
+            user_id=admin.id,
+            title='Results submitted for approval',
+            message=(
+                f'{teacher.full_name} submitted {result_count} result(s) for '
+                f'{assignment.subject.name} in {assignment.class_assigned.name}.'
+            ),
+            notification_type='result',
+            related_id=assignment.id,
+        ))
 
 def send_notification_to_all(title, message, notification_type, related_id=None):
     """Send notification to all active users"""
@@ -3425,6 +3472,15 @@ def send_report_card_pdf(student, report_card):
         parent=styles['Heading2'],
         alignment=TA_CENTER,
     )
+    section_style = ParagraphStyle(
+        'ReportCardSection',
+        parent=styles['Heading3'],
+        textColor=colors.white,
+        backColor=colors.HexColor('#16223f'),
+        borderPadding=6,
+        spaceBefore=12,
+        spaceAfter=7,
+    )
     body_style = styles['BodyText']
     centered_style = ParagraphStyle(
         'ReportCardCentered',
@@ -3441,6 +3497,9 @@ def send_report_card_pdf(student, report_card):
     def paragraph(value, style=body_style):
         return Paragraph(escape(str(value)), style)
 
+    def labeled_paragraph(label, value):
+        return Paragraph(f'<b>{escape(label)}:</b> {escape(str(value))}', body_style)
+
     summary = report_card['summary']
     average = f"{summary['average']:.2f}%" if summary['average'] is not None else 'N/A'
     position = summary['class_position'] if summary['class_position'] is not None else 'N/A'
@@ -3455,18 +3514,62 @@ def send_report_card_pdf(student, report_card):
         )
     )
 
+    logo_path = os.path.join(app.static_folder, 'logo.png')
+    logo = ReportImage(logo_path, width=58, height=58, kind='proportional')
+    header = Table([[
+        logo,
+        [
+            paragraph('La Paix Group of Schools', title_style),
+            paragraph('END-OF-TERM STUDENT REPORT', subtitle_style),
+            paragraph(
+                f"{report_card['term'].name} - Academic Session {report_card['session'].name}",
+                centered_style,
+            ),
+        ],
+    ]], colWidths=[70, 470])
+    header.setStyle(TableStyle([
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('LINEBELOW', (0, 0), (-1, -1), 1.5, colors.HexColor('#16223f')),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
+    ]))
+
+    date_of_birth = (
+        student.date_of_birth.strftime('%d %b %Y')
+        if student.date_of_birth else 'N/A'
+    )
+    term_dates = (
+        f"{report_card['term'].start_date.strftime('%d %b %Y')} - "
+        f"{report_card['term'].end_date.strftime('%d %b %Y')}"
+    )
+    student_table = Table([
+        [
+            labeled_paragraph('Student Name', student.full_name),
+            labeled_paragraph('Admission Number', student.student_id),
+        ],
+        [
+            labeled_paragraph('Class', class_name),
+            labeled_paragraph('Gender', student.gender or 'N/A'),
+        ],
+        [
+            labeled_paragraph('Date of Birth', date_of_birth),
+            labeled_paragraph('Term Dates', term_dates),
+        ],
+    ], colWidths=[270, 270])
+    student_table.setStyle(TableStyle([
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.lightgrey),
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f7f9fc')),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 8),
+        ('TOPPADDING', (0, 0), (-1, -1), 8),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+    ]))
+
     story = [
-        paragraph('La Paix Group of Schools', title_style),
-        paragraph('Student Report Card', subtitle_style),
-        paragraph(
-            f"{report_card['term'].name} - {report_card['session'].name}",
-            centered_style,
-        ),
-        Spacer(1, 16),
-        paragraph(
-            f"Student: {student.full_name} | ID: {student.student_id} | Class: {class_name}"
-        ),
+        header,
         Spacer(1, 12),
+        paragraph('STUDENT INFORMATION', section_style),
+        student_table,
+        paragraph('ACADEMIC SUMMARY', section_style),
     ]
 
     summary_table = Table([
@@ -3493,14 +3596,15 @@ def send_report_card_pdf(student, report_card):
         ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
     ]))
     story.append(summary_table)
-    story.append(Spacer(1, 18))
+    story.append(paragraph('SUBJECT PERFORMANCE', section_style))
 
     result_rows = [[
         paragraph('Subject', header_style),
-        paragraph('CA', header_style),
-        paragraph('Exam', header_style),
+        paragraph('CA Score', header_style),
+        paragraph('Exam Score', header_style),
         paragraph('Total / 100', header_style),
         paragraph('Grade', header_style),
+        paragraph('Remark', header_style),
     ]]
     for result in report_card['results']:
         result_rows.append([
@@ -3509,6 +3613,7 @@ def send_report_card_pdf(student, report_card):
             paragraph(f'{result.exam_score:g} / {result.exam_max_score:g}'),
             paragraph(f'{result.total_score:.1f}%'),
             paragraph(result.grade or ''),
+            paragraph(result.remark or calculate_remark(result.grade)),
         ])
     if not report_card['results']:
         result_rows.append([
@@ -3517,10 +3622,11 @@ def send_report_card_pdf(student, report_card):
             '',
             '',
             '',
+            '',
         ])
     result_table = Table(
         result_rows,
-        colWidths=[150, 90, 90, 110, 100],
+        colWidths=[140, 80, 80, 80, 50, 110],
         repeatRows=1,
     )
     result_table.setStyle(TableStyle([
@@ -3533,6 +3639,50 @@ def send_report_card_pdf(student, report_card):
     if not report_card['results']:
         result_table.setStyle(TableStyle([('SPAN', (0, 1), (-1, 1))]))
     story.append(result_table)
+
+    story.append(paragraph('GRADING SCALE', section_style))
+    grade_table = Table([
+        ['Grade', 'A', 'B', 'C', 'D', 'E', 'F'],
+        ['Score', '70-100', '60-69', '50-59', '40-49', '35-39', '0-34'],
+        ['Remark', 'Excellent', 'Very Good', 'Good', 'Credit', 'Pass', 'Fail'],
+    ], colWidths=[77] * 7)
+    grade_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8edf5')),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.lightgrey),
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    story.extend([
+        grade_table,
+        paragraph('COMMENTS', section_style),
+    ])
+
+    comments_table = Table([[
+        Paragraph("<b>Class Teacher's Comment</b><br/><br/><br/>", body_style),
+        Paragraph("<b>Principal's Comment</b><br/><br/><br/>", body_style),
+    ]], colWidths=[270, 270])
+    comments_table.setStyle(TableStyle([
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.lightgrey),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 8),
+        ('TOPPADDING', (0, 0), (-1, -1), 8),
+    ]))
+    signatures_table = Table([[
+        paragraph("Class Teacher's Signature", centered_style),
+        paragraph("Principal's Signature", centered_style),
+        paragraph("Parent / Guardian's Signature", centered_style),
+    ]], colWidths=[180] * 3)
+    signatures_table.setStyle(TableStyle([
+        ('LINEABOVE', (0, 0), (-1, -1), 0.5, colors.grey),
+        ('TOPPADDING', (0, 0), (-1, -1), 7),
+    ]))
+    story.extend([
+        comments_table,
+        Spacer(1, 18),
+        signatures_table,
+    ])
     document.build(story)
     output.seek(0)
 

@@ -5,6 +5,7 @@ from app import (
     AcademicSession,
     Admin,
     Class,
+    Notification,
     Result,
     SchoolSettings,
     Student,
@@ -211,6 +212,52 @@ class ResultCalculationsTests(unittest.TestCase):
             self.assertEqual(result.total_score, 64)
             self.assertEqual(result.grade, 'B')
 
+    def test_teacher_can_submit_entered_results_and_notifies_admin(self):
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.teacher_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            f'/teacher/enter-results/{self.assignment_id}',
+            data={
+                'action': 'submit',
+                f'ca_{self.student_id}': '20',
+                f'ca_max_{self.student_id}': '40',
+                f'exam_{self.student_id}': '60',
+                f'exam_max_{self.student_id}': '60',
+                f'ca_{self.classmate_id}': '0',
+                f'ca_max_{self.classmate_id}': '40',
+                f'exam_{self.classmate_id}': '0',
+                f'exam_max_{self.classmate_id}': '60',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            submitted_result = Result.query.filter_by(
+                student_id=self.student_id,
+                subject_id=self.subject_id,
+                term_id=self.term_id,
+            ).one()
+            self.assertEqual(submitted_result.status, 'submitted')
+            self.assertEqual(submitted_result.total_score, 80)
+            self.assertIsNotNone(submitted_result.submitted_at)
+
+            notification = Notification.query.filter_by(
+                user_id=self.admin_id,
+                notification_type='result',
+            ).one()
+            self.assertEqual(notification.title, 'Results submitted for approval')
+            self.assertIn('Results Teacher', notification.message)
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+        notifications_page = self.client.get('/notifications')
+        self.assertEqual(notifications_page.status_code, 200)
+        self.assertIn(b'Results submitted for approval', notifications_page.data)
+        self.assertIn(b'Review Results', notifications_page.data)
+
     def test_term_average_rank_and_report_card_include_session_average(self):
         with app.app_context():
             results = Result.query.filter_by(
@@ -256,6 +303,11 @@ class ResultCalculationsTests(unittest.TestCase):
         self.assertIn(b'140.0 / 200', report_card.data)
         self.assertIn(b'Cumulative Session Average (2 term(s))', report_card.data)
         self.assertIn(b'65.00%', report_card.data)
+        self.assertIn(b'Student Information', report_card.data)
+        self.assertIn(b'Subject Performance', report_card.data)
+        self.assertIn(b'Grading Scale', report_card.data)
+        self.assertIn(b'Excellent', report_card.data)
+        self.assertIn(b"Parent / Guardian's Signature", report_card.data)
 
         student_pdf = self.client.get(
             f'/student/report-card/{self.session_id}/{self.term_id}/download'
