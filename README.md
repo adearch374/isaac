@@ -66,6 +66,18 @@ gallery images in `static/images/gallery/` are also local to a container
 instance; use persistent object storage before relying on uploads in
 production.
 
+## Deploying on Render
+
+Create a Render web service and attach a persistent PostgreSQL database. Use
+`pip install -r requirements.txt` as the build command and `gunicorn app:app`
+as the start command. Configure `SECRET_KEY` and `DATABASE_URL` from Render's
+environment settings, set `APP_ENV=production`, and set the four
+`BOOTSTRAP_ADMIN_*` values for the first startup if the database has no
+administrator. Render's `RENDER=true` marker also enables production checks.
+Remove the bootstrap administrator environment variables after the account is
+created. Do not rely on the service's local filesystem for uploaded files;
+use a persistent disk or external object storage.
+
 ## Assignment uploads
 
 Assignments support PDF, DOC/DOCX, JPG, and PNG submissions up to 10 MB. Files are stored locally in `instance/uploads/`, which is ignored by Git. This is suitable for local development, but Render's free/starter filesystem is ephemeral, so uploaded files can be lost after a restart or redeploy. Use a Render Disk or external object storage before relying on assignment uploads in production.

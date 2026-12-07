@@ -25,6 +25,7 @@ app = Flask(__name__)
 IS_PRODUCTION = (
     os.environ.get('APP_ENV', '').strip().lower() == 'production'
     or bool(os.environ.get('K_SERVICE'))
+    or os.environ.get('RENDER', '').strip().lower() == 'true'
 )
 secret_key = os.environ.get('SECRET_KEY')
 if IS_PRODUCTION and (not secret_key or not secret_key.strip()):
