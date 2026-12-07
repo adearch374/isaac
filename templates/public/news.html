@@ -196,7 +196,8 @@
                 {% for news in news_articles %}
                     <div class="news-card">
                         {% if news.image_url %}
-                            <img src="{{ news.image_url }}" alt="{{ news.title }}" class="news-image">
+                            <img src="{{ news.image_url }}" alt="{{ news.title }}" class="news-image"
+                                 onerror="this.onerror=null; this.src='{{ url_for('static', filename='images/gallery/building-exterior-1.jpg') }}';">
                         {% else %}
                             <div class="news-image" style="display: flex; align-items: center; justify-content: center; color: #999;">
                                 📰

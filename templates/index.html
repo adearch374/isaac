@@ -277,7 +277,8 @@
                             <article class="news-card {% if loop.first %}featured{% endif %}">
                                 <div class="news-image">
                                     {% if news.image_url %}
-                                        <img src="{{ news.image_url }}" alt="{{ news.title }}" class="news-photo">
+                                        <img src="{{ news.image_url }}" alt="{{ news.title }}" class="news-photo"
+                                             onerror="this.onerror=null; this.src='{{ url_for('static', filename='images/gallery/building-exterior-1.jpg') }}';">
                                     {% else %}
                                         <div class="news-placeholder">📚</div>
                                     {% endif %}

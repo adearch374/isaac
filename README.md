@@ -16,11 +16,20 @@ both services and enable billing for Cloud Run and Hosting rewrites.
    ```
 
 2. Before deploying, configure a persistent PostgreSQL database and create
-   Secret Manager secrets named `isaac-secret` and `isaac-database-url`.
-   Store a unique Flask `SECRET_KEY` and the database connection URL in those
-   secrets. Grant the Cloud Run service identity permission to access them.
-   Do not use the default SQLite database for production: Cloud Run's
-   container filesystem is ephemeral and each instance has its own copy.
+   Secret Manager secrets named `isaac-secret`, `isaac-database-url`,
+   `isaac-admin-username`, `isaac-admin-password`, `isaac-admin-full-name`,
+   and `isaac-admin-email`. Store a unique Flask `SECRET_KEY`, the database
+   connection URL, and the initial administrator details in those secrets.
+   Use a unique, strong password for the initial administrator.
+   Grant the Cloud Run service identity permission to access them. Do not use
+   the default SQLite database for production: Cloud Run's container
+   filesystem is ephemeral and each instance has its own copy.
+
+   Production startup refuses to use the development session key or seed
+   development administrator accounts or ephemeral SQLite storage. If the
+   database has no administrator, the initial administrator secrets are
+   required. Remove their Cloud Run secret bindings after the first successful
+   startup and administrator account creation.
 
 3. Deploy the backend:
 
@@ -29,7 +38,13 @@ both services and enable billing for Cloud Run and Hosting rewrites.
      --source . \
      --region us-central1 \
      --allow-unauthenticated \
-     --set-secrets=SECRET_KEY=isaac-secret:latest,DATABASE_URL=isaac-database-url:latest
+     --set-env-vars=APP_ENV=production \
+     --set-secrets=SECRET_KEY=isaac-secret:latest,\
+DATABASE_URL=isaac-database-url:latest,\
+BOOTSTRAP_ADMIN_USERNAME=isaac-admin-username:latest,\
+BOOTSTRAP_ADMIN_PASSWORD=isaac-admin-password:latest,\
+BOOTSTRAP_ADMIN_FULL_NAME=isaac-admin-full-name:latest,\
+BOOTSTRAP_ADMIN_EMAIL=isaac-admin-email:latest
    ```
 
 4. Link Firebase CLI to the same project, then deploy Hosting:

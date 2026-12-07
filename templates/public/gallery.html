@@ -254,7 +254,8 @@
                     <div class="gallery-card" data-index="{{ loop.index0 }}">
                         <img src="{{ url_for('static', filename='images/gallery/' ~ image.filename) }}"
                              alt="{{ image.caption or 'La Paix Group of Schools gallery picture' }}"
-                             loading="lazy">
+                             loading="lazy"
+                             onerror="this.onerror=null; this.src='{{ url_for('static', filename='images/gallery/building-exterior-1.jpg') }}';">
                         <div class="gallery-caption">
                             {% if image.album %}<span class="album-label">{{ image.album }}</span>{% endif %}
                             {{ image.caption or '' }}

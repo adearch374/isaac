@@ -22,13 +22,21 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as ReportImage
 
 app = Flask(__name__)
-# Required for sessions/logins — without it Flask raises "The session is
-# unavailable because no secret key was set." on every login attempt.
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'your-secret-key-change-in-production')
+IS_PRODUCTION = (
+    os.environ.get('APP_ENV', '').strip().lower() == 'production'
+    or bool(os.environ.get('K_SERVICE'))
+)
+secret_key = os.environ.get('SECRET_KEY')
+if IS_PRODUCTION and (not secret_key or not secret_key.strip()):
+    raise RuntimeError('SECRET_KEY must be configured in production.')
+app.config['SECRET_KEY'] = secret_key or 'your-secret-key-change-in-production'
 
 # Use an external Postgres (e.g. Neon) or Render's Postgres if DATABASE_URL is
 # set, otherwise fall back to local SQLite for dev.
 database_url = os.environ.get('DATABASE_URL', 'sqlite:///school.db')
+if IS_PRODUCTION and database_url.startswith('sqlite:'):
+    raise RuntimeError('DATABASE_URL must use persistent PostgreSQL in production.')
+
 # Providers give URLs starting with "postgres://" — convert to the pg8000 driver format
 if database_url.startswith('postgres://'):
     database_url = database_url.replace('postgres://', 'postgresql+pg8000://', 1)
@@ -3721,6 +3729,53 @@ def calculate_remark(grade):
     }
     return remarks.get(grade, '')
 
+def initial_admin_records():
+    if not IS_PRODUCTION:
+        return [
+            {
+                'username': 'admin1',
+                'password': 'admin123',
+                'full_name': 'System Administrator',
+                'email': 'admin1@lapaixschools.edu',
+                'phone': '+1234567890',
+            },
+            {
+                'username': 'admin2',
+                'password': 'admin123',
+                'full_name': 'Academic Director',
+                'email': 'admin2@lapaixschools.edu',
+                'phone': '+1234567891',
+            },
+            {
+                'username': 'admin3',
+                'password': 'admin123',
+                'full_name': 'School Principal',
+                'email': 'admin3@lapaixschools.edu',
+                'phone': '+1234567892',
+            },
+        ]
+
+    fields = ('USERNAME', 'PASSWORD', 'FULL_NAME', 'EMAIL')
+    values = {
+        field: os.environ.get(f'BOOTSTRAP_ADMIN_{field}', '')
+        for field in fields
+    }
+    missing = [field for field, value in values.items() if not value.strip()]
+    if missing:
+        raise RuntimeError(
+            'A new production database requires bootstrap administrator '
+            'secrets: ' + ', '.join(f'BOOTSTRAP_ADMIN_{field}' for field in missing)
+        )
+
+    return [{
+        'username': values['USERNAME'].strip(),
+        'password': values['PASSWORD'],
+        'full_name': values['FULL_NAME'].strip(),
+        'email': values['EMAIL'].strip(),
+        'phone': None,
+    }]
+
+
 # Initialize Database
 def init_db():
     with app.app_context():
@@ -3886,30 +3941,8 @@ def init_db():
 
         # Create default admin accounts if they don't exist
         if Admin.query.count() == 0:
-            admins = [
-                {
-                    'username': 'admin1',
-                    'password': 'admin123',
-                    'full_name': 'System Administrator',
-                    'email': 'admin1@lapaixschools.edu',
-                    'phone': '+1234567890'
-                },
-                {
-                    'username': 'admin2', 
-                    'password': 'admin123',
-                    'full_name': 'Academic Director',
-                    'email': 'admin2@lapaixschools.edu',
-                    'phone': '+1234567891'
-                },
-                {
-                    'username': 'admin3',
-                    'password': 'admin123',
-                    'full_name': 'School Principal',
-                    'email': 'admin3@lapaixschools.edu',
-                    'phone': '+1234567892'
-                }
-            ]
-            
+            admins = initial_admin_records()
+
             for admin_data in admins:
                 admin = Admin(
                     username=admin_data['username'],
@@ -3950,7 +3983,7 @@ def init_db():
                 db.session.add(term)
             
             db.session.commit()
-            print("Database initialized with default admin accounts and academic data")
+            print("Database initialized with administrator and academic data")
 
         # Ensure exactly one main controller exists: the oldest admin account.
         # Placed after seeding so a fresh database is protected on first boot,
