@@ -2026,11 +2026,25 @@ def enter_results(assignment_id):
     
     students = Student.query.filter_by(class_id=assignment.class_id).all()
     ca_weight, exam_weight = get_score_weights()
+    current_session = AcademicSession.query.filter_by(is_active=True).first()
+    current_term = Term.query.filter_by(is_active=True).first()
+    saved_results = {}
+    if current_session and current_term:
+        saved_results = {
+            result.student_id: result
+            for result in Result.query.filter_by(
+                subject_id=assignment.subject_id,
+                class_id=assignment.class_id,
+                term_id=current_term.id,
+                session_id=current_session.id,
+            ).all()
+        }
     return render_template(
         'teacher/enter_results.html',
         teacher=teacher,
         assignment=assignment,
         students=students,
+        saved_results=saved_results,
         ca_default_max=ca_weight or 100,
         exam_default_max=exam_weight or 100,
     )

@@ -212,6 +212,36 @@ class ResultCalculationsTests(unittest.TestCase):
             self.assertEqual(result.total_score, 64)
             self.assertEqual(result.grade, 'B')
 
+    def test_teacher_can_reopen_saved_draft_with_scores_prefilled(self):
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.teacher_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            f'/teacher/enter-results/{self.assignment_id}',
+            data={
+                'action': 'draft',
+                f'ca_{self.student_id}': '17.5',
+                f'ca_max_{self.student_id}': '35',
+                f'exam_{self.student_id}': '62',
+                f'exam_max_{self.student_id}': '80',
+                f'ca_{self.classmate_id}': '12',
+                f'ca_max_{self.classmate_id}': '30',
+                f'exam_{self.classmate_id}': '55',
+                f'exam_max_{self.classmate_id}': '70',
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.get(f'/teacher/enter-results/{self.assignment_id}')
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertRegex(page, rf'name="ca_{self.student_id}"[^>]*value="17.5"')
+        self.assertRegex(page, rf'name="ca_max_{self.student_id}"[^>]*value="35.0"')
+        self.assertRegex(page, rf'name="exam_{self.student_id}"[^>]*value="62.0"')
+        self.assertRegex(page, rf'name="exam_max_{self.student_id}"[^>]*value="80.0"')
+        self.assertRegex(page, rf'name="ca_{self.classmate_id}"[^>]*value="12.0"')
+
     def test_teacher_can_submit_entered_results_and_notifies_admin(self):
         with self.client.session_transaction() as session:
             session['_user_id'] = str(self.teacher_id)
