@@ -323,7 +323,7 @@ class ResultCalculationsTests(unittest.TestCase):
         self.assertEqual(results_page.status_code, 200)
         self.assertIn(b'Overall Average', results_page.data)
         self.assertIn(b'70.00%', results_page.data)
-        self.assertIn(b'Number of Subjects', results_page.data)
+        self.assertIn(b'Subjects with Approved Results', results_page.data)
 
         report_card = self.client.get(
             f'/student/report-card/{self.session_id}/{self.term_id}'
@@ -361,6 +361,84 @@ class ResultCalculationsTests(unittest.TestCase):
         self.assertEqual(admin_pdf.status_code, 200)
         self.assertEqual(admin_pdf.mimetype, 'application/pdf')
         self.assertTrue(admin_pdf.data.startswith(b'%PDF'))
+
+    def test_averages_use_only_approved_results_and_include_approved_zeros(self):
+        with app.app_context():
+            elective = Subject(
+                class_id=self.class_id,
+                name='Agriculture',
+                code='AGR',
+            )
+            db.session.add(elective)
+            db.session.flush()
+            db.session.add(StudentSubjectChoice(
+                student_id=self.student_id,
+                subject_id=elective.id,
+                class_id=self.class_id,
+            ))
+            db.session.add(Result(
+                student_id=self.student_id,
+                subject_id=elective.id,
+                class_id=self.class_id,
+                teacher_id=self.teacher_id,
+                term_id=self.term_id,
+                session_id=self.session_id,
+                total_score=100,
+                status='submitted',
+            ))
+            db.session.commit()
+
+            term_results = Result.query.filter_by(
+                student_id=self.student_id,
+                session_id=self.session_id,
+                term_id=self.term_id,
+                status='approved',
+            ).all()
+            summary = build_term_result_summary(
+                self.student_id,
+                self.class_id,
+                self.session_id,
+                self.term_id,
+                term_results,
+            )
+            self.assertEqual(summary['subject_count'], 2)
+            self.assertEqual(summary['max_score'], 200)
+            self.assertEqual(summary['average'], 70)
+
+            session_results = Result.query.filter_by(
+                student_id=self.student_id,
+                session_id=self.session_id,
+                status='approved',
+            ).all()
+            self.assertEqual(
+                calculate_cumulative_average(self.student_id, session_results),
+                65,
+            )
+
+            math_result = Result.query.filter_by(
+                student_id=self.student_id,
+                subject_id=self.subject_id,
+                term_id=self.term_id,
+                status='approved',
+            ).one()
+            math_result.total_score = 0
+            db.session.commit()
+            term_results = Result.query.filter_by(
+                student_id=self.student_id,
+                session_id=self.session_id,
+                term_id=self.term_id,
+                status='approved',
+            ).all()
+            summary = build_term_result_summary(
+                self.student_id,
+                self.class_id,
+                self.session_id,
+                self.term_id,
+                term_results,
+            )
+            self.assertEqual(summary['subject_count'], 2)
+            self.assertEqual(summary['total_score'], 60)
+            self.assertEqual(summary['average'], 30)
 
 
 if __name__ == '__main__':

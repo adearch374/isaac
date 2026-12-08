@@ -70,7 +70,7 @@
                 <section class="term-summary">
                     <h2>{{ summary.term.name }} — {{ summary.session.name }}</h2>
                     <p><strong>Total Score:</strong> {{ summary.total_score|round(1) }} / {{ summary.max_score }}</p>
-                    <p><strong>Number of Subjects:</strong> {{ summary.subject_count }}</p>
+                    <p><strong>Subjects with Approved Results:</strong> {{ summary.subject_count }}</p>
                     <p><strong>Overall Average:</strong> {{ '%.2f'|format(summary.average) if summary.average is not none else 'N/A' }}%</p>
                     <p><strong>Class Position:</strong> {{ summary.class_position if summary.class_position is not none else 'N/A' }}</p>
                     <a href="{{ url_for('student_report_card', session_id=summary.session_id, term_id=summary.term_id) }}">View Report Card</a>

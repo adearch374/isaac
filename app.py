@@ -3359,17 +3359,6 @@ def calculate_total_score(ca_score, ca_max_score, exam_score, exam_max_score, ca
     exam_points = (exam_score / exam_max_score) * exam_weight
     return round(ca_points + exam_points, 2)
 
-def student_subject_count(student_id, class_id):
-    selected_subject_ids = {
-        row[0] for row in db.session.query(StudentSubjectChoice.subject_id).filter_by(
-            student_id=student_id,
-            class_id=class_id,
-        ).all()
-    }
-    if selected_subject_ids:
-        return len(selected_subject_ids)
-    return Subject.query.filter_by(class_id=class_id, is_active=True).count()
-
 def build_term_result_summary(student_id, class_id, session_id, term_id, student_results=None):
     class_results = Result.query.filter_by(
         class_id=class_id,
@@ -3378,27 +3367,18 @@ def build_term_result_summary(student_id, class_id, session_id, term_id, student
         status='approved',
     ).all()
     totals_by_student = {}
+    result_counts_by_student = {}
     for result in class_results:
         totals_by_student[result.student_id] = (
             totals_by_student.get(result.student_id, 0) + (result.total_score or 0)
         )
-
-    active_subject_count = Subject.query.filter_by(class_id=class_id, is_active=True).count()
-    class_student_ids = [
-        row[0] for row in db.session.query(Student.id).filter_by(class_id=class_id).all()
-    ]
-    choices_by_student = {}
-    if class_student_ids:
-        choices = StudentSubjectChoice.query.filter(
-            StudentSubjectChoice.class_id == class_id,
-            StudentSubjectChoice.student_id.in_(class_student_ids),
-        ).all()
-        for choice in choices:
-            choices_by_student.setdefault(choice.student_id, set()).add(choice.subject_id)
+        result_counts_by_student[result.student_id] = (
+            result_counts_by_student.get(result.student_id, 0) + 1
+        )
 
     averages = {}
     for class_student_id, total in totals_by_student.items():
-        subject_count = len(choices_by_student.get(class_student_id, ())) or active_subject_count
+        subject_count = result_counts_by_student[class_student_id]
         maximum = subject_count * 100
         if maximum:
             averages[class_student_id] = round(total / maximum * 100, 2)
@@ -3406,7 +3386,7 @@ def build_term_result_summary(student_id, class_id, session_id, term_id, student
     if student_results is None:
         student_results = [result for result in class_results if result.student_id == student_id]
     total_score = round(sum(result.total_score or 0 for result in student_results), 2)
-    subject_count = len(choices_by_student.get(student_id, ())) or active_subject_count
+    subject_count = len(student_results)
     max_score = subject_count * 100
     average = round(total_score / max_score * 100, 2) if max_score else None
     class_position = None
@@ -3425,16 +3405,17 @@ def build_term_result_summary(student_id, class_id, session_id, term_id, student
 
 def calculate_cumulative_average(student_id, results):
     totals_by_term = {}
+    result_counts_by_term = {}
     for result in results:
         key = (result.term_id, result.class_id)
         totals_by_term[key] = totals_by_term.get(key, 0) + (result.total_score or 0)
+        result_counts_by_term[key] = result_counts_by_term.get(key, 0) + 1
 
     total_points = 0
     maximum_points = 0
-    for (_, class_id), total in totals_by_term.items():
-        subjects = student_subject_count(student_id, class_id)
+    for key, total in totals_by_term.items():
         total_points += total
-        maximum_points += subjects * 100
+        maximum_points += result_counts_by_term[key] * 100
 
     return round(total_points / maximum_points * 100, 2) if maximum_points else None
 
@@ -3598,7 +3579,7 @@ def send_report_card_pdf(student, report_card):
     summary_table = Table([
         [
             paragraph('Total Score', centered_style),
-            paragraph('Number of Subjects', centered_style),
+            paragraph('Subjects with Approved Results', centered_style),
             paragraph('Overall Average', centered_style),
             paragraph('Class Position', centered_style),
             paragraph(f"Cumulative Average ({report_card['cumulative_terms_count']} terms)", centered_style),

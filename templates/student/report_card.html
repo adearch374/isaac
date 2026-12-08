@@ -93,7 +93,7 @@
         <h3 class="section-title">Academic Summary</h3>
         <section class="summary">
             <div class="summary-item"><strong>Total Score</strong><span>{{ summary.total_score|round(1) }} / {{ summary.max_score }}</span></div>
-            <div class="summary-item"><strong>Subjects Offered</strong><span>{{ summary.subject_count }}</span></div>
+            <div class="summary-item"><strong>Subjects with Approved Results</strong><span>{{ summary.subject_count }}</span></div>
             <div class="summary-item"><strong>Term Average</strong><span>{{ '%.2f'|format(summary.average) if summary.average is not none else 'N/A' }}%</span></div>
             <div class="summary-item"><strong>Class Position</strong><span>{{ summary.class_position if summary.class_position is not none else 'N/A' }}</span></div>
             <div class="summary-item"><strong>Cumulative Session Average ({{ cumulative_terms_count }} term(s))</strong><span>{{ '%.2f'|format(cumulative_average) if cumulative_average is not none else 'N/A' }}%</span></div>
