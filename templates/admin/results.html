@@ -142,6 +142,18 @@
             color: white;
         }
 
+        .bulk-approve-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .bulk-approve-toolbar button:disabled {
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
         .alert {
             padding: 15px;
             border-radius: 5px;
@@ -210,10 +222,17 @@
 
             <!-- Results Table -->
             <div class="table-container">
+                <div class="bulk-approve-toolbar">
+                    <form id="bulk-approve-form" method="POST" action="{{ url_for('approve_selected_results') }}">
+                        <button type="submit" class="action-btn approve-btn" disabled>Approve Selected</button>
+                    </form>
+                    <span><span id="selected-results-count">0</span> selected</span>
+                </div>
                 <div class="table-responsive">
 <table class="data-table" id="results-table">
                     <thead>
                         <tr>
+                            <th><input type="checkbox" id="select-all-results" aria-label="Select all pending results"></th>
                             <th>Student</th>
                             <th>Subject</th>
                             <th>Class</th>
@@ -229,6 +248,7 @@
                         {% if pending_results %}
                             {% for result in pending_results %}
                                 <tr>
+                                    <td><input type="checkbox" class="result-selection" name="result_ids" value="{{ result.id }}" form="bulk-approve-form" aria-label="Select result for {{ result.student.full_name if result.student else 'Unknown' }}"></td>
                                     <td>{{ result.student.full_name if result.student else 'Unknown' }}</td>
                                     <td>{{ result.subject.name if result.subject else 'Unknown' }}</td>
                                     <td>{{ result.class_result.name if result.class_result else 'Unknown' }}</td>
@@ -249,7 +269,7 @@
                             {% endfor %}
                         {% else %}
                             <tr>
-                                <td colspan="9" style="text-align: center;">No pending results for approval</td>
+                                <td colspan="10" style="text-align: center;">No pending results for approval</td>
                             </tr>
                         {% endif %}
                     </tbody>
@@ -294,5 +314,27 @@
             </div>
         </div>
     </div>
+    <script>
+        const selectAllResults = document.getElementById('select-all-results');
+        const resultSelections = Array.from(document.querySelectorAll('.result-selection'));
+        const selectedResultsCount = document.getElementById('selected-results-count');
+        const approveSelectedButton = document.querySelector('#bulk-approve-form button');
+
+        function updateBulkApprovalControls() {
+            const selectedCount = resultSelections.filter((checkbox) => checkbox.checked).length;
+            selectedResultsCount.textContent = selectedCount;
+            approveSelectedButton.disabled = selectedCount === 0;
+            selectAllResults.checked = resultSelections.length > 0 && selectedCount === resultSelections.length;
+            selectAllResults.indeterminate = selectedCount > 0 && selectedCount < resultSelections.length;
+        }
+
+        selectAllResults.addEventListener('change', () => {
+            resultSelections.forEach((checkbox) => {
+                checkbox.checked = selectAllResults.checked;
+            });
+            updateBulkApprovalControls();
+        });
+        resultSelections.forEach((checkbox) => checkbox.addEventListener('change', updateBulkApprovalControls));
+    </script>
 </body>
 </html>

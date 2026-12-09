@@ -2139,6 +2139,48 @@ def approve_result(result_id):
     flash('Result approved successfully', 'success')
     return redirect(url_for('admin_results'))
 
+@app.route('/admin/approve-results-selected', methods=['POST'])
+@login_required
+def approve_selected_results():
+    if current_user.role != 'admin':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    try:
+        result_ids = sorted({int(result_id) for result_id in request.form.getlist('result_ids')})
+        if not result_ids or any(result_id < 1 for result_id in result_ids):
+            raise ValueError
+    except ValueError:
+        flash('Select at least one valid result to approve.', 'error')
+        return redirect(url_for('admin_results'))
+
+    results = []
+    for offset in range(0, len(result_ids), 500):
+        results.extend(Result.query.filter(
+            Result.id.in_(result_ids[offset:offset + 500]),
+            Result.status == 'submitted',
+        ).all())
+    approved_at = datetime.utcnow()
+    for result in results:
+        result.status = 'approved'
+        result.approved_at = approved_at
+        result.approved_by = current_user.id
+        log_activity(
+            current_user.id,
+            'result_approve',
+            'Result',
+            result.id,
+            f'Admin approved result for student {result.student_id}',
+            commit=False,
+        )
+
+    if results:
+        db.session.commit()
+        flash(f'{len(results)} result(s) approved successfully', 'success')
+    else:
+        flash('No selected results are awaiting approval.', 'warning')
+    return redirect(url_for('admin_results'))
+
 @app.route('/admin/reject-result/<int:result_id>', methods=['POST'])
 @login_required
 def reject_result(result_id):

@@ -181,6 +181,35 @@ class ResultCalculationsTests(unittest.TestCase):
             self.assertEqual(settings.ca_weight, 30)
             self.assertEqual(settings.exam_weight, 70)
 
+    def test_admin_can_approve_selected_submitted_results_only(self):
+        with app.app_context():
+            pending_results = Result.query.order_by(Result.id).limit(3).all()
+            for result in pending_results:
+                result.status = 'submitted'
+            db.session.commit()
+            selected_ids = [result.id for result in pending_results[:2]]
+            unselected_id = pending_results[2].id
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            '/admin/approve-results-selected',
+            data={'result_ids': [str(result_id) for result_id in selected_ids]},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            for result_id in selected_ids:
+                result = db.session.get(Result, result_id)
+                self.assertEqual(result.status, 'approved')
+                self.assertEqual(result.approved_by, self.admin_id)
+                self.assertIsNotNone(result.approved_at)
+
+            unselected_result = db.session.get(Result, unselected_id)
+            self.assertEqual(unselected_result.status, 'submitted')
+
     def test_teacher_entry_normalizes_scores_and_stores_input_scales(self):
         with app.app_context():
             db.session.add(SchoolSettings(id=1, ca_weight=30, exam_weight=70))
