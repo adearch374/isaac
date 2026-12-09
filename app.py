@@ -3836,9 +3836,9 @@ def calculate_remark(grade):
     remarks = {
         'A': 'Excellent',
         'B': 'Very Good',
-        'C': 'Good',
-        'D': 'Credit',
-        'E': 'Pass',
+        'C': 'Credit',
+        'D': 'fair',
+        'E': 'Poor',
         'F': 'Fail'
     }
     return remarks.get(grade, '')
