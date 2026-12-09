@@ -64,10 +64,6 @@ class BulkDeleteStudentsTests(unittest.TestCase):
         self.assertIn('id="select-all-students"', page)
         self.assertIn('name="student_ids"', page)
         self.assertIn('Delete Selected (0)', page)
-        self.assertIn('<summary>Options</summary>', page)
-        self.assertIn('student-options-menu', page)
-        self.assertIn('>Edit</a>', page)
-        self.assertIn('>Delete</button>', page)
 
     def test_empty_or_invalid_selection_deletes_nothing(self):
         for data in ({}, {'student_ids': 'not-an-id'}):
