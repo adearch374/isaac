@@ -220,7 +220,7 @@
                                     <td class="numeric">{{ result.exam_score|round(1) }} / {{ result.exam_max_score|round(1) }}</td>
                                     <td class="numeric">{{ result.total_score|round(1) }}</td>
                                     <td class="numeric"><strong>{{ result.grade or '-' }}</strong></td>
-                                    <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Good', 'D': 'Credit', 'E': 'Pass', 'F': 'Fail'}.get(result.grade, '-') }}</td>
+                                    <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Credit', 'D': 'fair', 'E': 'Poor', 'F': 'Fail'}.get(result.grade, '-') }}</td>
                                 </tr>
                                 {% endfor %}
                             </tbody>

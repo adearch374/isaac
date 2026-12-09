@@ -3766,7 +3766,7 @@ def send_report_card_pdf(student, report_card):
     grade_table = Table([
         ['Grade', 'A', 'B', 'C', 'D', 'E', 'F'],
         ['Score', '70-100', '60-69', '50-59', '40-49', '35-39', '0-34'],
-        ['Remark', 'Excellent', 'Very Good', 'Good', 'Credit', 'Pass', 'Fail'],
+        ['Remark', 'Excellent', 'Very Good', 'Credit', 'fair', 'Poor', 'Fail'],
     ], colWidths=[77] * 7)
     grade_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8edf5')),

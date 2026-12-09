@@ -80,7 +80,7 @@
                         <td class="numeric">{{ result.exam_score|round(1) }} / {{ result.exam_max_score|round(1) }}</td>
                         <td class="numeric">{{ result.total_score|round(1) }}</td>
                         <td class="numeric"><strong>{{ result.grade or '-' }}</strong></td>
-                        <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Good', 'D': 'Credit', 'E': 'Pass', 'F': 'Fail'}.get(result.grade, '-') }}</td>
+                        <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Credit', 'D': 'fair', 'E': 'Poor', 'F': 'Fail'}.get(result.grade, '-') }}</td>
                     </tr>
                     {% else %}
                     <tr><td colspan="6" style="text-align: center;">No approved results are available for this term.</td></tr>
@@ -95,7 +95,7 @@
             </thead>
             <tbody>
                 <tr><th>Score</th><td>70-100</td><td>60-69</td><td>50-59</td><td>40-49</td><td>35-39</td><td>0-34</td></tr>
-                <tr><th>Remark</th><td>Excellent</td><td>Very Good</td><td>Good</td><td>Credit</td><td>Pass</td><td>Fail</td></tr>
+                <tr><th>Remark</th><td>Excellent</td><td>Very Good</td><td>Credit</td><td>fair</td><td>Poor</td><td>Fail</td></tr>
             </tbody>
         </table>
 
