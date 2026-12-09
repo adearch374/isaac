@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Results - {{ student.full_name }} - La Paix Group of Schools</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <style>
+        .dashboard-container { display: flex; min-height: 100vh; }
+        .sidebar {
+            width: 250px;
+            background: linear-gradient(135deg, #16223F 0%, #0f1a2f 100%);
+            color: white; padding: 20px; position: fixed;
+            height: 100vh; overflow-y: auto;
+        }
+        .sidebar-header {
+            margin-bottom: 30px; padding-bottom: 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .sidebar-header h2 { font-size: 1.2rem; margin-bottom: 5px; }
+        .sidebar-header p { font-size: 0.8rem; opacity: 0.7; }
+        .sidebar-nav ul { list-style: none; }
+        .sidebar-nav li { margin-bottom: 5px; }
+        .sidebar-nav a {
+            display: block; padding: 12px 15px; color: white;
+            text-decoration: none; border-radius: 5px;
+            transition: background 0.3s; font-size: 0.9rem;
+        }
+        .sidebar-nav a:hover, .sidebar-nav a.active { background: rgba(255,255,255,0.1); }
+        .sidebar-nav a.active {
+            background: rgba(255,215,0,0.2); border-left: 3px solid #ffd700;
+        }
+        .main-content {
+            flex: 1; margin-left: 250px; padding: 30px; background: #f8f9fa;
+        }
+        .top-bar {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 30px; background: white; padding: 20px;
+            border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .top-bar h1 { color: #16223F; font-size: 1.8rem; }
+        .action-buttons { display: flex; gap: 10px; }
+        .btn {
+            padding: 10px 20px; border-radius: 5px; text-decoration: none;
+            font-weight: 600; transition: all 0.3s; display: inline-block;
+            border: none; cursor: pointer;
+        }
+        .btn-primary { background: linear-gradient(135deg, #16223F 0%, #0f1a2f 100%); color: white; }
+        .btn-primary:hover { transform: translateY(-2px); }
+        .btn-success { background: linear-gradient(135deg, #28a745 0%, #20c997 100%); color: white; }
+        .btn-success:hover { transform: translateY(-2px); }
+        .btn-secondary { background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%); color: white; }
+        .btn-secondary:hover { transform: translateY(-2px); }
+        .student-info {
+            background: white; padding: 20px; border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-bottom: 30px;
+        }
+        .student-info h2 { color: #16223F; margin: 0 0 10px; font-size: 1.5rem; }
+        .student-info p { margin: 4px 0; color: #555; }
+        .alert { padding: 15px; border-radius: 5px; margin-bottom: 20px; }
+        .alert.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .alert.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .alert.info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+        .empty-state {
+            text-align: center; padding: 60px 20px; background: white;
+            border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .empty-state h3 { color: #16223F; margin-bottom: 15px; }
+        .empty-state p { color: #666; margin-bottom: 20px; }
+        .report-card {
+            background: white; border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 25px; overflow: hidden;
+        }
+        .report-header {
+            background: linear-gradient(135deg, #16223F 0%, #0f1a2f 100%);
+            color: white; padding: 15px 20px; font-size: 1.1rem; font-weight: 600;
+        }
+        .badge {
+            display: inline-block; padding: 6px 12px; border-radius: 4px;
+            background: rgba(255,255,255,0.15); margin-left: 10px; font-size: 0.9rem;
+        }
+        .report-body { padding: 20px; }
+        .report-summary {
+            display: flex; flex-wrap: wrap; gap: 15px; margin-bottom: 20px;
+        }
+        .summary-item {
+            flex: 1 1 180px; background: #f8f9fa; border: 1px solid #ddd;
+            border-radius: 6px; padding: 12px; text-align: center;
+        }
+        .summary-item strong {
+            display: block; font-size: 0.8rem; color: #666;
+            text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;
+        }
+        .summary-item span { font-size: 1.25rem; font-weight: 700; color: #16223F; }
+        .subjects-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+        .subjects-table th, .subjects-table td {
+            padding: 10px 12px; text-align: left; border-bottom: 1px solid #ddd;
+        }
+        .subjects-table th { background: #16223F; color: white; font-size: 0.85rem; }
+        .subjects-table tr:hover { background: #f8f9fa; }
+        .numeric { text-align: center; }
+        .report-actions { display: flex; gap: 10px; }
+        @media (max-width: 768px) {
+            .sidebar { width: 200px; }
+            .main-content { margin-left: 200px; }
+            .top-bar { flex-direction: column; gap: 15px; }
+            .report-summary { flex-direction: column; }
+            .summary-item { flex: 1 1 100%; }
+        }
+        @media (max-width: 480px) {
+            .sidebar { width: 100%; position: relative; height: auto; }
+            .main-content { margin-left: 0; }
+            .action-buttons { flex-direction: column; }
+            .btn { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <h2>Admin Panel</h2>
+                <p>La Paix Group of Schools</p>
+            </div>
+            <nav class="sidebar-nav">
+                <ul>
+                    <li><a href="{{ url_for('admin_dashboard') }}">Dashboard</a></li>
+                    <li><a href="{{ url_for('admin_students') }}" class="active">Students</a></li>
+                    <li><a href="{{ url_for('admin_teachers') }}">Teachers</a></li>
+                    <li><a href="{{ url_for('admin_classes') }}">Classes</a></li>
+                    <li><a href="{{ url_for('admin_subjects') }}">Subjects</a></li>
+                    <li><a href="{{ url_for('admin_teacher_requests') }}">Teacher Requests</a></li>
+                    <li><a href="{{ url_for('admin_results') }}">Results</a></li>
+                    <li><a href="{{ url_for('admin_attendance') }}">Attendance</a></li>
+                    <li><a href="{{ url_for('admin_timetable') }}">Timetable</a></li>
+                    <li><a href="{{ url_for('admin_academic_sessions') }}">Academic Sessions</a></li>
+                    <li><a href="{{ url_for('admin_administrators') }}">Administrators</a></li>
+                    <li><a href="{{ url_for('admin_activity_logs') }}">Activity Logs</a></li>
+                    <li><a href="{{ url_for('admin_settings') }}">Settings</a></li>
+                    <li><a href="{{ url_for('change_password') }}">Change Password</a></li>
+                    <li><a href="{{ url_for('logout') }}">Logout</a></li>
+                </ul>
+            </nav>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="top-bar">
+                <h1>Student Results</h1>
+                <div class="action-buttons">
+                    <a href="{{ url_for('admin_students') }}" class="btn btn-secondary">← Back to Manage Students</a>
+                </div>
+            </div>
+
+            <div class="student-info">
+                <h2>{{ student.full_name }}</h2>
+                <p><strong>Student ID:</strong> {{ student.student_id }} &nbsp;|&nbsp;
+                   <strong>Class:</strong> {{ student.student_class.name if student.student_class else 'Not Assigned' }} &nbsp;|&nbsp;
+                   <strong>Email:</strong> {{ student.email or '-' }} &nbsp;|&nbsp;
+                   <strong>Phone:</strong> {{ student.phone or '-' }}</p>
+            </div>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% if not term_reports %}
+                <div class="empty-state">
+                    <h3>No Results Available</h3>
+                    <p>{{ student.full_name }} has no approved results yet.</p>
+                </div>
+            {% else %}
+                {% for report in term_reports %}
+                <div class="report-card">
+                    <div class="report-header">
+                        {{ report.session.name }} &nbsp;<span class="badge">{{ report.term.name }}</span>
+                    </div>
+                    <div class="report-body">
+                        <div class="report-summary">
+                            <div class="summary-item">
+                                <strong>Total Score</strong>
+                                <span>{{ report.summary.total_score|round(1) }} / {{ report.summary.max_score }}</span>
+                            </div>
+                            <div class="summary-item">
+                                <strong>Subjects</strong>
+                                <span>{{ report.summary.subject_count }}</span>
+                            </div>
+                            <div class="summary-item">
+                                <strong>Term Average</strong>
+                                <span>{{ '%.2f'|format(report.summary.average) if report.summary.average is not none else 'N/A' }}%</span>
+                            </div>
+                            <div class="summary-item">
+                                <strong>Class Position</strong>
+                                <span>{{ report.summary.class_position if report.summary.class_position is not none else 'N/A' }}</span>
+                            </div>
+                        </div>
+
+                        <table class="subjects-table">
+                            <thead>
+                                <tr>
+                                    <th>Subject</th>
+                                    <th class="numeric">CA Score</th>
+                                    <th class="numeric">Exam Score</th>
+                                    <th class="numeric">Total / 100</th>
+                                    <th class="numeric">Grade</th>
+                                    <th>Remark</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for result in report.results %}
+                                <tr>
+                                    <td>{{ result.subject.name if result.subject else 'Unknown' }}</td>
+                                    <td class="numeric">{{ result.ca_score|round(1) }} / {{ result.ca_max_score|round(1) }}</td>
+                                    <td class="numeric">{{ result.exam_score|round(1) }} / {{ result.exam_max_score|round(1) }}</td>
+                                    <td class="numeric">{{ result.total_score|round(1) }}</td>
+                                    <td class="numeric"><strong>{{ result.grade or '-' }}</strong></td>
+                                    <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Good', 'D': 'Credit', 'E': 'Pass', 'F': 'Fail'}.get(result.grade, '-') }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+
+                        <div class="report-actions">
+                            <a href="{{ url_for('admin_view_report_card', student_id=student.id, session_id=report.session.id, term_id=report.term.id) }}" class="btn btn-primary" style="padding: 6px 14px; font-size: 0.9rem;">View Report Card</a>
+                            <a href="{{ url_for('admin_download_report_card', student_id=student.id, session_id=report.session.id, term_id=report.term.id) }}" class="btn btn-success" style="padding: 6px 14px; font-size: 0.9rem;">Download PDF</a>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>

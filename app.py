@@ -689,6 +689,57 @@ def admin_students():
     classes = Class.query.filter_by(is_active=True).all()
     return render_template('admin/students.html', students=students, classes=classes)
 
+@app.route('/admin/students/<int:student_id>/results')
+@login_required
+def admin_student_results(student_id):
+    if current_user.role != 'admin':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    student = Student.query.get_or_404(student_id)
+
+    # Approved results grouped by academic session and term
+    approved_results = Result.query.filter_by(
+        student_id=student.id,
+        status='approved'
+    ).order_by(Result.created_at.desc()).all()
+
+    grouped_results = {}
+    for result in approved_results:
+        key = (result.session_id, result.term_id)
+        grouped_results.setdefault(key, []).append(result)
+
+    term_reports = []
+    for (session_id, term_id), term_results in grouped_results.items():
+        try:
+            report = get_report_card_data(student, session_id, term_id)
+        except Exception:
+            # Skip session/term combinations whose report cannot be built
+            continue
+        report['results_count'] = len(term_results)
+        term_reports.append(report)
+
+    term_reports.sort(
+        key=lambda r: (r['session'].name or '', r['term'].name or ''),
+        reverse=True,
+    )
+
+    log_activity(
+        current_user.id,
+        'view_student_results',
+        'Student',
+        student.id,
+        f'Admin viewed results for {student.full_name}',
+        commit=False,
+    )
+    db.session.commit()
+
+    return render_template(
+        'admin/student_results.html',
+        student=student,
+        term_reports=term_reports,
+    )
+
 @app.route('/admin/students/print/<int:class_id>')
 @login_required
 def print_class_students(class_id):
@@ -2209,6 +2260,31 @@ def admin_download_report_card(student_id, session_id, term_id):
     if not report_card['results']:
         abort(404)
     return send_report_card_pdf(student, report_card)
+
+@app.route('/admin/report-card/<int:student_id>/<int:session_id>/<int:term_id>')
+@login_required
+def admin_view_report_card(student_id, session_id, term_id):
+    if current_user.role != 'admin':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    student = Student.query.get_or_404(student_id)
+    report_card = get_report_card_data(student, session_id, term_id)
+    if not report_card['results']:
+        flash('No approved results found for this term.', 'error')
+        return redirect(url_for('admin_student_results', student_id=student.id))
+
+    log_activity(
+        current_user.id,
+        'view_report_card',
+        'Student',
+        student.id,
+        f'Admin viewed report card for {student.full_name}',
+        commit=False,
+    )
+    db.session.commit()
+
+    return render_template('admin/report_card.html', student=student, **report_card)
 
 # Student Results View
 @app.route('/student/my-results')
