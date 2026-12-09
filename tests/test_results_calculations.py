@@ -18,6 +18,7 @@ from app import (
     build_term_result_summary,
     calculate_cumulative_average,
     calculate_grade,
+    init_db,
     calculate_total_score,
     db,
 )
@@ -164,6 +165,17 @@ class ResultCalculationsTests(unittest.TestCase):
         self.assertEqual(calculate_grade(40), 'D')
         self.assertEqual(calculate_grade(35), 'E')
         self.assertEqual(calculate_grade(30), 'F')
+
+    def test_database_migration_updates_saved_result_remarks(self):
+        with app.app_context():
+            result = Result.query.filter_by(grade='C').first()
+            result.remark = 'Good'
+            db.session.commit()
+
+            init_db()
+
+            db.session.refresh(result)
+            self.assertEqual(result.remark, 'Credit')
 
     def test_admin_can_save_weights_that_total_one_hundred(self):
         with self.client.session_transaction() as session:

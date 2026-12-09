@@ -4004,16 +4004,25 @@ def init_db():
                         WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 40 THEN 'D'
                         WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 35 THEN 'E'
                         ELSE 'F'
-                    END,
-                    remark = CASE
-                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 70 THEN 'Excellent'
-                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 60 THEN 'Very Good'
-                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 50 THEN 'Good'
-                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 40 THEN 'Credit'
-                        WHEN (COALESCE(ca_score, 0) * 0.4) + (COALESCE(exam_score, 0) * 0.6) >= 35 THEN 'Pass'
-                        ELSE 'Fail'
                     END
             '''))
+        db.session.execute(text('''
+            UPDATE result
+            SET remark = CASE grade
+                WHEN 'A' THEN 'Excellent'
+                WHEN 'B' THEN 'Very Good'
+                WHEN 'C' THEN 'Credit'
+                WHEN 'D' THEN 'fair'
+                WHEN 'E' THEN 'Poor'
+                WHEN 'F' THEN 'Fail'
+            END
+            WHERE (grade = 'A' AND COALESCE(remark, '') != 'Excellent')
+                OR (grade = 'B' AND COALESCE(remark, '') != 'Very Good')
+                OR (grade = 'C' AND COALESCE(remark, '') != 'Credit')
+                OR (grade = 'D' AND COALESCE(remark, '') != 'fair')
+                OR (grade = 'E' AND COALESCE(remark, '') != 'Poor')
+                OR (grade = 'F' AND COALESCE(remark, '') != 'Fail')
+        '''))
         db.session.commit()
 
         # Drop the legacy force-password-change column. Passwords are managed by
