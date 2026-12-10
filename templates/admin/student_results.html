@@ -210,6 +210,7 @@
                                     <th class="numeric">Total / 100</th>
                                     <th class="numeric">Grade</th>
                                     <th>Remark</th>
+                                    <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -221,6 +222,7 @@
                                     <td class="numeric">{{ result.total_score|round(1) }}</td>
                                     <td class="numeric"><strong>{{ result.grade or '-' }}</strong></td>
                                     <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Credit', 'D': 'fair', 'E': 'Poor', 'F': 'Fail'}.get(result.grade, '-') }}</td>
+                                    <td><a href="{{ url_for('edit_result', result_id=result.id) }}" class="btn btn-primary" style="padding: 6px 14px; font-size: 0.9rem;">Edit Result</a></td>
                                 </tr>
                                 {% endfor %}
                             </tbody>

@@ -193,6 +193,89 @@ class ResultCalculationsTests(unittest.TestCase):
             self.assertEqual(settings.ca_weight, 30)
             self.assertEqual(settings.exam_weight, 70)
 
+    def test_admin_can_edit_existing_result_and_recalculates_grade(self):
+        with app.app_context():
+            result = Result.query.filter_by(
+                student_id=self.student_id,
+                subject_id=self.subject_id,
+                term_id=self.term_id,
+            ).one()
+            result.status = 'approved'
+            result_id = result.id
+            db.session.commit()
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        page = self.client.get(f'/admin/results/{result_id}/edit')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Edit Student Result', page.data)
+
+        response = self.client.post(
+            f'/admin/results/{result_id}/edit',
+            data={
+                'ca_score': '30',
+                'ca_max_score': '40',
+                'exam_score': '80',
+                'exam_max_score': '100',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(f'/admin/students/{self.student_id}/results', response.headers['Location'])
+        with app.app_context():
+            updated = db.session.get(Result, result_id)
+            self.assertEqual(updated.ca_score, 30)
+            self.assertEqual(updated.ca_max_score, 40)
+            self.assertEqual(updated.exam_score, 80)
+            self.assertEqual(updated.exam_max_score, 100)
+            self.assertEqual(updated.total_score, 78)
+            self.assertEqual(updated.grade, 'A')
+            self.assertEqual(updated.remark, 'Excellent')
+            self.assertEqual(updated.status, 'approved')
+
+    def test_edit_result_rejects_invalid_scores_without_changing_result(self):
+        with app.app_context():
+            result = Result.query.filter_by(
+                student_id=self.student_id,
+                subject_id=self.subject_id,
+                term_id=self.term_id,
+            ).one()
+            result_id = result.id
+            original_score = result.total_score
+            original_ca_score = result.ca_score
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            f'/admin/results/{result_id}/edit',
+            data={
+                'ca_score': '41',
+                'ca_max_score': '40',
+                'exam_score': '50',
+                'exam_max_score': '100',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            result = db.session.get(Result, result_id)
+            self.assertEqual(result.total_score, original_score)
+            self.assertEqual(result.ca_score, original_ca_score)
+
+    def test_only_admins_can_open_result_edit_page(self):
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.teacher_id)
+            session['_fresh'] = True
+
+        with app.app_context():
+            result_id = Result.query.first().id
+        response = self.client.get(f'/admin/results/{result_id}/edit')
+        self.assertEqual(response.status_code, 302)
+
     def test_admin_can_approve_selected_submitted_results_only(self):
         with app.app_context():
             pending_results = Result.query.order_by(Result.id).limit(3).all()

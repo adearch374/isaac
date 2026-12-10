@@ -2172,6 +2172,62 @@ def admin_results():
         approved_reports=list(approved_reports.values()),
     )
 
+@app.route('/admin/results/<int:result_id>/edit', methods=['GET', 'POST'])
+@login_required
+def edit_result(result_id):
+    if current_user.role != 'admin':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    result = Result.query.get_or_404(result_id)
+
+    if request.method == 'POST':
+        try:
+            ca_score = float(request.form.get('ca_score', ''))
+            ca_max_score = float(request.form.get('ca_max_score', ''))
+            exam_score = float(request.form.get('exam_score', ''))
+            exam_max_score = float(request.form.get('exam_max_score', ''))
+            if (
+                not all(math.isfinite(value) for value in (ca_score, ca_max_score, exam_score, exam_max_score))
+                or ca_score < 0
+                or exam_score < 0
+                or ca_max_score <= 0
+                or exam_max_score <= 0
+                or ca_score > ca_max_score
+                or exam_score > exam_max_score
+            ):
+                raise ValueError
+        except ValueError:
+            flash('Enter valid scores that do not exceed their maximum scores.', 'error')
+            return redirect(url_for('edit_result', result_id=result.id))
+
+        ca_weight, exam_weight = get_score_weights()
+        result.ca_score = ca_score
+        result.ca_max_score = ca_max_score
+        result.exam_score = exam_score
+        result.exam_max_score = exam_max_score
+        result.total_score = calculate_total_score(
+            ca_score, ca_max_score, exam_score, exam_max_score, ca_weight, exam_weight
+        )
+        result.grade = calculate_grade(result.total_score)
+        result.remark = calculate_remark(result.grade)
+        result.updated_at = datetime.utcnow()
+        log_activity(
+            current_user.id,
+            'result_update',
+            'Result',
+            result.id,
+            f'Admin updated result for {result.student.full_name} in {result.subject.name}',
+            commit=False,
+        )
+        db.session.commit()
+        flash('Result updated successfully.', 'success')
+        if result.status == 'approved':
+            return redirect(url_for('admin_student_results', student_id=result.student_id))
+        return redirect(url_for('admin_results'))
+
+    return render_template('admin/edit_result.html', result=result)
+
 @app.route('/admin/approve-result/<int:result_id>', methods=['POST'])
 @login_required
 def approve_result(result_id):
