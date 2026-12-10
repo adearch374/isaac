@@ -276,6 +276,109 @@ class ResultCalculationsTests(unittest.TestCase):
         response = self.client.get(f'/admin/results/{result_id}/edit')
         self.assertEqual(response.status_code, 302)
 
+    def test_admin_can_delete_one_result_without_deleting_other_subject_results(self):
+        with app.app_context():
+            result = Result.query.filter_by(
+                student_id=self.student_id,
+                subject_id=self.subject_id,
+                term_id=self.term_id,
+            ).one()
+            result_id = result.id
+            results_before = Result.query.filter_by(student_id=self.student_id).count()
+            other_subject_id = Subject.query.filter(
+                Subject.id != self.subject_id,
+                Subject.class_id == self.class_id,
+            ).first().id
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        response = self.client.post(f'/admin/results/{result_id}/delete')
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(f'/admin/students/{self.student_id}/results', response.headers['Location'])
+        with app.app_context():
+            self.assertIsNone(db.session.get(Result, result_id))
+            self.assertEqual(
+                Result.query.filter_by(
+                    student_id=self.student_id,
+                    subject_id=other_subject_id,
+                    term_id=self.term_id,
+                ).count(),
+                1,
+            )
+            self.assertEqual(Result.query.filter_by(student_id=self.student_id).count(), results_before - 1)
+
+    def test_non_admin_cannot_delete_a_result(self):
+        with app.app_context():
+            result_id = Result.query.filter_by(student_id=self.student_id).first().id
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.teacher_id)
+            session['_fresh'] = True
+
+        response = self.client.post(f'/admin/results/{result_id}/delete')
+
+        self.assertEqual(response.status_code, 302)
+        with app.app_context():
+            self.assertIsNotNone(db.session.get(Result, result_id))
+
+    def test_class_filter_shows_all_students_in_selected_class(self):
+        with app.app_context():
+            other_class = Class(name='Other Class', is_active=True)
+            db.session.add(other_class)
+            db.session.flush()
+            other_student = Student(
+                username='other_student',
+                password_hash='x',
+                role='student',
+                full_name='Other Student',
+                student_id='STDOTHER',
+                class_id=other_class.id,
+            )
+            db.session.add(other_student)
+            db.session.commit()
+
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        response = self.client.get(f'/admin/students?class_id={self.class_id}')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'Students in Results Class', response.data)
+        self.assertIn(b'Results Student', response.data)
+        self.assertIn(b'Results Classmate', response.data)
+        self.assertNotIn(b'Other Student', response.data)
+
+    def test_edit_student_returns_to_selected_class_and_search(self):
+        with self.client.session_transaction() as session:
+            session['_user_id'] = str(self.admin_id)
+            session['_fresh'] = True
+
+        response = self.client.post(
+            f'/admin/students/{self.student_id}/edit',
+            data={
+                'username': 'results_student',
+                'student_id': 'STDRESULTS',
+                'full_name': 'Results Student',
+                'email': '',
+                'phone': '',
+                'gender': '',
+                'date_of_birth': '',
+                'class_id': str(self.class_id),
+                'address': '',
+                'parent_name': '',
+                'parent_phone': '',
+                'return_class_id': str(self.class_id),
+                'return_q': 'Results',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(f'/admin/students?class_id={self.class_id}&q=Results', response.headers['Location'])
+
     def test_admin_can_approve_selected_submitted_results_only(self):
         with app.app_context():
             pending_results = Result.query.order_by(Result.id).limit(3).all()

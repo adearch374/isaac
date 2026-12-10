@@ -150,7 +150,7 @@
             <div class="top-bar">
                 <h1>Student Results</h1>
                 <div class="action-buttons">
-                    <a href="{{ url_for('admin_students') }}" class="btn btn-secondary">← Back to Manage Students</a>
+                    <a href="{{ url_for('admin_students', class_id=return_class_id, q=return_query or None) }}" class="btn btn-secondary">← Back to Manage Students</a>
                 </div>
             </div>
 
@@ -222,7 +222,14 @@
                                     <td class="numeric">{{ result.total_score|round(1) }}</td>
                                     <td class="numeric"><strong>{{ result.grade or '-' }}</strong></td>
                                     <td>{{ result.remark or {'A': 'Excellent', 'B': 'Very Good', 'C': 'Credit', 'D': 'fair', 'E': 'Poor', 'F': 'Fail'}.get(result.grade, '-') }}</td>
-                                    <td><a href="{{ url_for('edit_result', result_id=result.id) }}" class="btn btn-primary" style="padding: 6px 14px; font-size: 0.9rem;">Edit Result</a></td>
+                                    <td>
+                                        <div class="report-actions">
+                                            <a href="{{ url_for('edit_result', result_id=result.id, class_id=return_class_id, q=return_query or None) }}" class="btn btn-primary" style="padding: 6px 14px; font-size: 0.9rem;">Edit Result</a>
+                                            <form method="POST" action="{{ url_for('delete_result', result_id=result.id, class_id=return_class_id, q=return_query or None) }}" onsubmit="return confirm('Permanently delete this subject result? This cannot be undone.');">
+                                                <button type="submit" class="btn btn-secondary" style="padding: 6px 14px; font-size: 0.9rem; background: #dc3545;">Delete Result</button>
+                                            </form>
+                                        </div>
+                                    </td>
                                 </tr>
                                 {% endfor %}
                             </tbody>

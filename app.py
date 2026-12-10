@@ -8,7 +8,7 @@ from io import BytesIO
 from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from types import SimpleNamespace
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, or_, text
 import os
 import json
 import math
@@ -684,10 +684,35 @@ def admin_students():
     if current_user.role != 'admin':
         flash('Access denied', 'error')
         return redirect(url_for('index'))
-    
-    students = Student.query.all()
+
+    selected_class_id = request.args.get('class_id', type=int)
+    selected_class = None
+    students_query = Student.query
+    if selected_class_id:
+        selected_class = Class.query.filter_by(id=selected_class_id, is_active=True).first_or_404()
+        students_query = students_query.filter_by(class_id=selected_class.id)
+
+    search_query = request.args.get('q', '').strip()
+    if search_query:
+        search_pattern = f'%{search_query}%'
+        students_query = students_query.filter(or_(
+            Student.full_name.ilike(search_pattern),
+            Student.student_id.ilike(search_pattern),
+            Student.username.ilike(search_pattern),
+            Student.email.ilike(search_pattern),
+            Student.phone.ilike(search_pattern),
+        ))
+
+    students = students_query.order_by(Student.full_name.asc()).all()
     classes = Class.query.filter_by(is_active=True).all()
-    return render_template('admin/students.html', students=students, classes=classes)
+    return render_template(
+        'admin/students.html',
+        students=students,
+        classes=classes,
+        selected_class=selected_class,
+        selected_class_id=selected_class_id,
+        search_query=search_query,
+    )
 
 @app.route('/admin/students/<int:student_id>/results')
 @login_required
@@ -738,6 +763,8 @@ def admin_student_results(student_id):
         'admin/student_results.html',
         student=student,
         term_reports=term_reports,
+        return_class_id=request.args.get('class_id', type=int),
+        return_query=request.args.get('q', '').strip(),
     )
 
 @app.route('/admin/students/print/<int:class_id>')
@@ -951,23 +978,44 @@ def edit_student(student_id):
         return redirect(url_for('index'))
     
     student = Student.query.get_or_404(student_id)
+    if request.method == 'POST':
+        return_class_id = request.form.get('return_class_id', type=int)
+        return_query = request.form.get('return_q', '').strip()
+    else:
+        return_class_id = request.args.get('class_id', type=int)
+        return_query = request.args.get('q', '').strip()
     
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         if not username:
             flash('Username is required', 'error')
-            return redirect(url_for('edit_student', student_id=student_id))
+            return redirect(url_for(
+                'edit_student',
+                student_id=student_id,
+                class_id=return_class_id,
+                q=return_query or None,
+            ))
 
         existing_user = User.query.filter(User.username == username, User.id != student.id).first()
         if existing_user:
             flash('Username already exists', 'error')
-            return redirect(url_for('edit_student', student_id=student_id))
+            return redirect(url_for(
+                'edit_student',
+                student_id=student_id,
+                class_id=return_class_id,
+                q=return_query or None,
+            ))
 
         new_lin = request.form.get('student_id')
         if new_lin and new_lin != student.student_id:
             if Student.query.filter_by(student_id=new_lin).first():
                 flash('Learners Identification Number (LIN) already exists', 'error')
-                return redirect(url_for('edit_student', student_id=student_id))
+                return redirect(url_for(
+                    'edit_student',
+                    student_id=student_id,
+                    class_id=return_class_id,
+                    q=return_query or None,
+                ))
             student.student_id = new_lin
         
         student.username = username
@@ -987,10 +1035,20 @@ def edit_student(student_id):
         log_activity(current_user.id, 'student_update', 'Student', student_id, f'Admin updated student {student.full_name}')
         db.session.commit()
         flash('Student updated successfully', 'success')
-        return redirect(url_for('admin_students'))
+        return redirect(url_for(
+            'admin_students',
+            class_id=return_class_id,
+            q=return_query or None,
+        ))
     
     classes = Class.query.filter_by(is_active=True).all()
-    return render_template('admin/edit_student.html', student=student, classes=classes)
+    return render_template(
+        'admin/edit_student.html',
+        student=student,
+        classes=classes,
+        return_class_id=return_class_id,
+        return_query=return_query,
+    )
 
 # Teacher Management
 @app.route('/admin/teachers')
@@ -2180,6 +2238,12 @@ def edit_result(result_id):
         return redirect(url_for('index'))
 
     result = Result.query.get_or_404(result_id)
+    if request.method == 'POST':
+        return_class_id = request.form.get('return_class_id', type=int)
+        return_query = request.form.get('return_q', '').strip()
+    else:
+        return_class_id = request.args.get('class_id', type=int)
+        return_query = request.args.get('q', '').strip()
 
     if request.method == 'POST':
         try:
@@ -2199,7 +2263,12 @@ def edit_result(result_id):
                 raise ValueError
         except ValueError:
             flash('Enter valid scores that do not exceed their maximum scores.', 'error')
-            return redirect(url_for('edit_result', result_id=result.id))
+            return redirect(url_for(
+                'edit_result',
+                result_id=result.id,
+                class_id=return_class_id,
+                q=return_query or None,
+            ))
 
         ca_weight, exam_weight = get_score_weights()
         result.ca_score = ca_score
@@ -2223,10 +2292,55 @@ def edit_result(result_id):
         db.session.commit()
         flash('Result updated successfully.', 'success')
         if result.status == 'approved':
-            return redirect(url_for('admin_student_results', student_id=result.student_id))
+            return redirect(url_for(
+                'admin_student_results',
+                student_id=result.student_id,
+                class_id=return_class_id,
+                q=return_query or None,
+            ))
         return redirect(url_for('admin_results'))
 
-    return render_template('admin/edit_result.html', result=result)
+    return render_template(
+        'admin/edit_result.html',
+        result=result,
+        return_class_id=return_class_id,
+        return_query=return_query,
+    )
+
+@app.route('/admin/results/<int:result_id>/delete', methods=['POST'])
+@login_required
+def delete_result(result_id):
+    if current_user.role != 'admin':
+        flash('Access denied', 'error')
+        return redirect(url_for('index'))
+
+    result = Result.query.get_or_404(result_id)
+    student_id = result.student_id
+    status = result.status
+    student_name = result.student.full_name
+    subject_name = result.subject.name
+    return_class_id = request.args.get('class_id', type=int)
+    return_query = request.args.get('q', '').strip()
+
+    log_activity(
+        current_user.id,
+        'result_delete',
+        'Result',
+        result.id,
+        f'Admin deleted {subject_name} result for {student_name}',
+        commit=False,
+    )
+    db.session.delete(result)
+    db.session.commit()
+    flash(f'{subject_name} result for {student_name} deleted successfully.', 'success')
+    if status == 'approved':
+        return redirect(url_for(
+            'admin_student_results',
+            student_id=student_id,
+            class_id=return_class_id,
+            q=return_query or None,
+        ))
+    return redirect(url_for('admin_results'))
 
 @app.route('/admin/approve-result/<int:result_id>', methods=['POST'])
 @login_required

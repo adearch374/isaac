@@ -271,6 +271,9 @@
                                         <form method="POST" action="{{ url_for('reject_result', result_id=result.id) }}" style="display: inline;">
                                             <button type="submit" class="action-btn reject-btn">Reject</button>
                                         </form>
+                                        <form method="POST" action="{{ url_for('delete_result', result_id=result.id) }}" style="display: inline;" onsubmit="return confirm('Permanently delete this student result? This cannot be undone.');">
+                                            <button type="submit" class="action-btn reject-btn">Delete</button>
+                                        </form>
                                     </td>
                                 </tr>
                             {% endfor %}
